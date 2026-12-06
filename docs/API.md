@@ -129,8 +129,7 @@ as *retired*. Message wording may change at any time.
 | `cap_mode_invalid` | 422 invalid | since 0.33.0: `cap_mode` is none of `cap`, `flat` (`field: cap_mode`), or is set while `cap` is null (`field: cap`) |
 | `correction_lead_only` | 403 forbidden | since 0.33.0: title, code and billable of a booking (0.41.0: also `from` and `to`), its level outside a budget in the model `category`, and anything of someone else's booking, are corrected by Team Admins and the booking's Leads; a person corrects only the `level` of their own bookings that fall into a budget in the model `category` (`field` names the first other field) |
 | `correction_time_invalid` | 422 invalid | since 0.41.0: `from` or `to` of a correction is no ISO 8601 time with a zone (`field` names it), or `to` does not lie after `from` (`field: to`) |
-| `bank_admin_only` | 403 forbidden | since 0.40.0: bank records (`bank/…`), `POST /bank/entries` and the payment of an expense report from the bank are for Team Admins only |
-| `bank_entries_only` | 409 conflict | since 0.40.0: the entries of a bank account and year (`bank/<account>.<year>`) change only through `POST /bank/entries`, never by a record write, delete or restore |
+| `bank_admin_only` | 403 forbidden | since 0.40.0: the payment of an expense report from the bank (`POST /expense-reports/{key}/payment`) is for Team Admins only |
 | `office_costs_schema` | 409 conflict | since 0.40.0: `setting/office_costs` holds bank accounts (schema 2); a write without `accounts` (schema 1) would drop them |
 | `invoice_already_paid` | 409 conflict | since 0.40.0: the invoice is paid already – a payment needs an open rest; only a `reversal` goes on a paid invoice |
 | `payment_from_bank` | 409 conflict | since 0.40.0: a payment from the bank (`source` camt or csv) is on the invoice; `/unpaid` does not delete it – take it back with a `reversal` |
@@ -223,7 +222,7 @@ increases with every write in the team.
 | Read status reports, read team | – | – | yes |
 
 Unreadable items do not appear in lists; direct access gives `403 forbidden`.
-A person's `cost_rates` (0.16.0) are read only by subadmin and admin – not even on the own person; see Cost rates on the person.
+A person's `cost_rates` (0.16.0) are read only by subadmin and admin – not even on the own person; see Cost rates on the person. The same holds for `salaries` (0.52.0); see Salaries per person.
 
 > Since 0.14.0 this table is superseded by the one under “Visibility per
 > role, 0.14.0” (Leads: name cards of others, only the customers of their
@@ -474,6 +473,14 @@ person in a folder at the admin's, and can be restored.
   calendar with their own rights; the Mac app fetches the file for this
   with `GET /backups/{id}`. Admins find the files in the backup owner's
   folder.
+- **0.52.0 – always released** (user's decision, 2026-12-04): the time
+  calendar of every member counts as released to the Team Admin; it is
+  the team's time book. `consent` is always `true` in
+  `GET /backups/consent`, `GET /status` and the admin lists;
+  `PUT /backups/consent` with `false` changes nothing, with `true` it
+  still records `notice`. No call answers `403` for missing consent any
+  more. Visibility by role is unchanged. What follows describes the
+  switch as it was up to 0.51.0.
 - **Consent by the person** (user's requirement, 2026-09-26: "the NC user
   must generally have a button that gives the admin consent for the
   backup. They can withdraw it; appointments already saved by then remain
@@ -984,7 +991,7 @@ through `/records` like any record; written **only** through `/jobs` –
 - `change`: the last change by a Lead or Team Admin,
   `{ by, at, fields: { <field>: { from, to } } }` – for the person's view.
 - `progress`: what the assignee's client reported (booked hours, capped at
-  `hours`; all invoiced?). `done`: `{ by, at, reason: declared|fulfilled }`.
+  `hours` – since 0.52.0 not capped, see below; all invoiced?). `done`: `{ by, at, reason: declared|fulfilled }`.
   `paid`: `{ by, at }`.
 - `log`: every transition, at most 200 (the first and the newest).
   `names`: display names at the time of writing.
@@ -1032,6 +1039,7 @@ with the unchanged record (a resent request is not an error).
 | POST | `/jobs/{key}/done` | the assignee; Team Admin, Lead of the project, sender (0.15.0) | – |
 | POST | `/jobs/{key}/paid` | Team Admin | `{ paid?: bool }` (default true), only when Done |
 | DELETE | `/jobs/{key}` | whoever created it (`sender`) | – |
+| POST | `/jobs/{key}/restore` | whoever deleted it (`sender`), `jobs_restore: 1` | – (the last version back from the tombstone, a new version; not deleted `422`, someone else `403`) |
 | POST | `/jobs/progress` | the assignee's client | `{ jobs: { <key>: { hours, invoiced? } } }` |
 
 - **Offer:** `recipients` 1–50 accounts of the team (`422` otherwise);
@@ -1060,7 +1068,7 @@ with the unchanged record (a resent request is not an error).
   offered to the others, or becomes `rejected` when nobody is left. If
   someone accepts the offer first, the waiting counter-proposals lapse.
 - **Progress:** per Job the assignee's booked hours on `codes` within the
-  period (the client computes them; the server caps at `hours`) and whether
+  period (the client computes them; the server capped at `hours` until 0.51.0) and whether
   they are all invoiced. Reaching `hours` makes an In Progress Job Done
   (`reason: fulfilled`). Jobs that are not the caller's (any more) are
   listed in `skipped`, not an error. Only changes are written (±0.005 h).
@@ -1661,6 +1669,7 @@ record exists, so existence is not revealed.
   with Team Admins and the person. Users read only their own person, as
   before. Since 0.16.0 `cost_rates` stay with Team Admins alone – also
   on the own person (see Cost rates on the person).
+  Since 0.52.0 the same holds for `salaries` (see Salaries per person).
 - A Lead reads a `customer` only when a project they lead names it in
   `customer` (older records: `kunde`). Everything else `403`.
 
@@ -2862,8 +2871,28 @@ ts_inv_ledger    id, tenant_id, seq, at, actor, action, invoice_id, number, payl
 - The ledger has no update and no delete path in the code. A team is
   deleted with its ledger only through the existing team deletion (with
   ZIP first). The team ZIP carries `ledger.json` and `invoices.json`
-  (frozen content) for reading; an import never recreates a ledger
-  (numbers and chain belong to the server that issued them).
+  (frozen content) for reading, and since 0.52.0 `invoicing.json`: the
+  rows of issued invoices, ledger, billed hours and counters as they
+  stand. An import writes them back unchanged – same `seq`, `at`,
+  `actor`, hashes, so the chain verifies and the next number continues –
+  but only into a team that has no invoices, ledger or counters of its
+  own; a chain is never merged. Result `invoicing`:
+  `{ restored, reason?, invoices, ledger, hours, counters }` with
+  `reason` `not_in_backup` | `empty` | `chain_broken` | `same` |
+  `target_has_invoicing`. Accounts in `issued_by`, `paid_by` and the
+  billed hours follow the mapping; the ledger's `actor` stays.
+- 0.52.0, documents: the ZIP carries `documents/<path>` – the folder
+  `Buchhaltung` of the team's document root in the files of the backup
+  owner (invoices, receipts), at most 120 MB; what did not fit is named
+  in the export's `documents.left_out`. An import writes them to the
+  same path in the files of the new backup owner and keeps a file that
+  is already there. Result `documents`:
+  `{ owner, written, present, kept_existing, failed }`.
+- 0.52.0, time calendars: for every member with an account an import
+  writes `calendars/<uid>.ics` directly into the account's calendar
+  `zeit-<uid>` (created when missing, existing events skipped); each
+  entry of `calendars` then carries
+  `calendar: { uri, created, written, present, failed }`.
 - 0.19.0 adds: the chain line on every document, the daily chain head
   file in Nextcloud Files, documents and their file hashes in the ledger.
 
@@ -5394,7 +5423,7 @@ and in the history. No new capability. Fields, all optional:
 Unknown fields `422 invalid`. The server stores, it does not compute: the
 forecast (fixed costs by rhythm, 13th salary, VAT estimate, liquidity) is
 the Mac app's. Since 0.40.0 the record has a schema 2 with bank accounts
-(«Bank entries, 0.40.0»).
+(«Payments and bank accounts, 0.40.0»).
 
 ## The team's customer types, 0.29.0 (2026-10-27) – `customer_types: 1`
 
@@ -6216,88 +6245,28 @@ Clients without `corrections: 3` do not send `from`/`to` (the Mac app
 says «The server app does not correct times yet – update it»). Unit test
 `CorrectionTimesTest`.
 
-## Bank entries, 0.40.0 (2026-11-05) – `bank_entries: 1`
+## Payments and bank accounts, 0.40.0 (2026-11-05)
 
-PLAN-BANK §3 (B2, model and server). `api: 2` stays; no migration (the
-records live in `ts_records`). Team Admins only: Leads and members get
-`403 bank_admin_only` on every bank record and route and never see one in
-the changes feed; they see the outcome on the invoice (`payments[]`) and
-the receipt (`paid_on`). The server checks and merges; the app reads the
-statements (camt.053/054, CSV), assigns and computes `diff`/`state`.
-
-### The record kind `bank`
-
-| key | content |
-|---|---|
-| `<account>.<year>` | `{ schema: 1, account, year, entries: [entry, …] }` – the entries of a bank account in a year (at most 2000, 768 KB). Written **only** through `POST /bank/entries`; a `PUT`, `DELETE` or restore of such a key is `409 bank_entries_only` |
-| `rules` | `{ schema: 1, salt, rules: [{ fp, direction, category?, cost_line?, ignored?, since, by? }] }` – the **team salt** (32–128 hex, made once at the first import; `iban_fp` and `party_fp` are SHA-256 with it) and at most 500 rules, one per counterparty fingerprint and `direction` (`debit`, `credit`), each with a `category` (optionally a `cost_line`) or `ignored: true` – never an invoice |
-| `plan.<YYYY-MM>` | `{ schema: 1, month, made_on, currencies: { "CHF": { "<category>": amount } } }` – the planned figures of a month; written with `version: 0`, so the first writer wins (a second gets `409 version_conflict`) |
-
-`<account>` is `^[a-z0-9][a-z0-9-]{0,31}$`, not `rules` or `plan`. Any other
-key: `422 invalid`. Categories: `receivables`, `other_in`, `salaries`,
-`social`, `rent`, `insurance`, `licenses`, `vat`, `costs`, `expenses`,
-`bank`, `other_out`, `internal`.
-
-An **entry** (unknown fields `422`, the field named):
-
-| Field | Rule |
-|---|---|
-| `key` | `<account>/<ref>`, ≤ 160, unique in the record: camt `AcctSvcrRef`, csv a SHA-256 of the line, manual `m/<YYYY-MM>/<category>` |
-| `account` | the record's account |
-| `source` | `camt`, `csv` or `manual` (default) |
-| `date` | a day in the record's year |
-| `amount` | number, credit positive, in the account's currency |
-| `currency`, `orig_currency` | null or three capital letters; `orig_amount` and `orig_currency` together or not at all |
-| `charges` | null or a number ≥ 0 (the bank's fees of the entry) |
-| `reversal`, `ignored`, `confirmed` | null or boolean; an ignored entry has no `category` and no `links` |
-| `code` | null or ≤ 40 of `A–Z a–z 0–9 /` (`ICDT/SALA`) |
-| `category` | null (open) or one of the categories |
-| `party` ≤ 120, `text` ≤ 140, `note` ≤ 200, `cost_line`, `rule`, `by`, `at` ≤ 64 | null or text without control characters |
-| `party_fp` | null or 64 lowercase hex |
-| `links[]` | at most 50 `{ kind: invoice \| receipt \| expense_report, id: <record key>, amount > 0 }` |
-| `parts` | null or an integer ≥ 1 (a collective entry) |
-| `reference` | null or `{ type: QRR \| RF \| SCOR, value }`, value 1–64 characters (0.41.2, `bank_entries: 2`) |
-| `details[]` | at most 200 `{ party ≤ 120, amount, text ≤ 140, reference? }` – the parts of a collective entry: payer, amount, message, reference (0.41.2) |
-
-Not stored: addresses, the counterparty's IBAN, the parts of a salary run,
-the file. A confirmed entry keeps everything against a new import except
-`reference` and `details`, which it takes when it has none yet.
-
-### `POST /bank/entries`
-
-```json
-{ "account": "main", "entries": [ { "key": "main/2026-10-14-0001", "account": "main", "source": "camt",
-    "date": "2026-10-14", "amount": 12450, "currency": "CHF", "party": "…", "text": "…" } ] }
-```
-
-Every entry of `account`, at most 2000 per call (`413`). Under the team
-lock the server groups them by year and merges each into
-`bank/<account>.<year>` **per entry key**: a new key is added, a known one
-replaced – unless the stored entry is `confirmed` and the incoming one is
-not, then the stored one stays. Entries the call does not name stay as
-they are. **Removing** (0.42.0, `bank_entries: 3`): `year` and `remove:
-[entry keys of that year]` (at most 2000) drop the keys from
-`bank/<account>.<year>` after the upsert; `entries` may be empty then. The
-record stays, also with no entry left; a key the year does not hold is
-named in `missing`. Answer: `{ revision, records: [the year records],
-saved, unchanged, kept: [keys of confirmed entries left untouched],
-removed, missing }`. Rate limit 60 per minute.
+`api: 2` stays; no migration. Bank accounts in the office costs, where a
+payment comes from, the payment reference of an invoice and the payout of
+receipts and expense reports. The bank import that came with them (the
+record kind `bank`, `POST /bank/entries`, the capability `bank_entries`)
+is gone since 0.52.0 («Bank import removed, 0.52.0»).
 
 ### `setting/office_costs`, schema 2
 
 | Field | Rule |
 |---|---|
 | `schema` | `2` with `accounts` |
-| `accounts[]` | at most 20 `{ id, name ≤ 120, currency?, iban_fp?, role, credit_limit?, balances[] }`: `id` as `<account>` above, unique; `currency` null or three capital letters (null: the team's); `iban_fp` null or 64 hex; `role` `main`, `savings`, `vat`, `other`; `credit_limit` null or ≥ 0; `balances[]` at most 500 `{ date, amount, source, note? }` with `source` `camt`, `csv`, `manual` |
-| `experience_off[]` | categories without an experience value (from the list above) |
+| `accounts[]` | at most 20 `{ id, name ≤ 120, currency?, iban_fp?, role, credit_limit?, balances[] }`: `id` `^[a-z0-9][a-z0-9-]{0,31}$`, not `rules` or `plan`, unique; `currency` null or three capital letters (null: the team's); `iban_fp` null or 64 hex; `role` `main`, `savings`, `vat`, `other`; `credit_limit` null or ≥ 0; `balances[]` at most 500 `{ date, amount, source, note? }` with `source` `camt`, `csv`, `manual` |
+| `experience_off[]` | categories without an experience value, each of `receivables`, `other_in`, `salaries`, `social`, `rent`, `insurance`, `licenses`, `vat`, `costs`, `expenses`, `bank`, `other_out`, `internal` |
 | `costs[].account` | the account a cost line is paid from (`main` or an `id` of `accounts`) |
 
 Schema 1 (`balances` and `credit_limit` at the top, no `accounts`) stays
 valid as long as the stored record has no `accounts`; once it has, a write
 without `accounts` is `409 office_costs_schema` – an older Mac ghosts the
-editing instead of dropping accounts. The Mac app writes schema 1 to a
-server without `bank_entries` and reads schema 1 as one account `main` in
-the team's currency.
+editing instead of dropping accounts. The Mac app reads schema 1 as one
+account `main` in the team's currency.
 
 ### Invoices: `reference` and `payments[]`
 
@@ -6307,8 +6276,8 @@ the team's currency.
   null for other currencies. On a draft null or ≤ 35 of `A–Z 0–9`. The app
   prints it on the QR bill (QRR, SCOR) and in the GiroCode.
 - **`payments[]`** `{ date, amount, note?, source?, key?, kind? }`:
-  `source` `camt`, `csv`, `manual` (default), `key` the bank entry
-  (≤ 160), `kind` `payment` (default), `writeoff` (the rest booked off as
+  `source` `camt`, `csv`, `manual` (default), `key` the client's reference
+  of the statement line (≤ 160), `kind` `payment` (default), `writeoff` (the rest booked off as
   discount or fees) or `reversal` (a counter-payment, **negative**; every
   other kind above 0). A payment is never deleted: unlinking and the
   bank's reversal add a counter-payment.
@@ -6336,14 +6305,11 @@ the team's currency.
 ### Error codes
 
 New in the table «Error codes» at the top: `bank_admin_only` (403),
-`bank_entries_only`, `office_costs_schema`, `invoice_already_paid`,
-`payment_from_bank` (409).
+`office_costs_schema`, `invoice_already_paid`, `payment_from_bank` (409).
 
 ### Capability
 
-```json
-"timesister": { …, "bank_entries": 1 }
-```
+None of its own since 0.52.0 (up to 0.51.0 they came with `bank_entries`).
 
 ## Advances, companions and receipts by customer, 0.39.0 (2026-11-05) – `advance_rules: 1`, `expenses_separate: 1`, `receipts_by_customer: 1`
 
@@ -7357,3 +7323,151 @@ A client that sees `quotes < 5` sends a withdrawn quote as `declined` with
 ### Classes
 
 `QuoteRules` (`WITHDRAWN`, `LOST_KINDS`, `decided_on` in `DAYS`).
+
+## Salaries per person, 0.52.0 (2026-12-04) – `salaries: 1`
+
+For the liquidity plan the client needs what a person costs per month.
+The monthly salary sits on the person record, the team's rule for
+deductions and pay days in `setting/office_costs`. No new kind, no new
+endpoint, no migration; `api: 2` unchanged. The server stores and guards
+both; it does not compute with them.
+
+### The person's `salaries`
+
+| Field | Content |
+|---|---|
+| `salaries` | Optional list of `{ "from": "YYYY-MM-DD", "amount": number ≥ 0, "months": 12 \| 13 \| 14, "month13"?: 1–12, "month14"?: 1–12 }`: the gross monthly salary at a workload of 100 % valid from that day on, like `cost_rates`; `months` says how many salaries a year are paid; `month13` and `month14` (optional integers 1–12) name the month the 13th and the 14th are paid in – without them the client takes the month of `payroll.month13` and June. Each day once. `null` or `[]` mean nothing; any order, stored as sent. A non-list, an entry without a real day `from`, a number `amount` ≥ 0 or `months` of 12, 13 or 14, a `month13`/`month14` outside 1–12, or a day twice: `422`. |
+
+```json
+{ "kind": "person", "key": "pbuser1", "data": {
+  "login": "pbuser1", "workload": [{ "from": "2026-01-01", "percent": 80 }],
+  "salaries": [{ "from": "2026-01-01", "amount": 6500, "months": 12 }]
+} }
+```
+
+**Admin only, never in the member catalog** – exactly as `cost_rates`:
+Team Admins read and write `salaries`; nobody else reads it, not the
+person on their own record, not a Lead on the name card. The single
+record, the list, the delta and the history come without the field for
+everyone who does not manage the team.
+
+### The team's `payroll` (`setting/office_costs`)
+
+```json
+"payroll": { "employee_percent": 14, "employer_percent": 15, "month13": 12, "pay_day": 25, "social_day": 28 }
+```
+
+- `employee_percent`, `employer_percent`: numbers 0–100 – the deductions
+  from the gross salary and the employer's contributions on top of it.
+- `month13`: integer 1–12, the month the 13th salary is paid in.
+- `pay_day`, `social_day`: integers 1–31 – the day the net salary and the
+  day deductions and contributions leave the account.
+- `payroll` missing or `null`: no rule. Every field is optional; another
+  field inside or a value out of range: `422`. Read and written by Team
+  Admins, as the whole setting.
+
+A client that sees no `salaries: 1` keeps both on the device and sends
+neither: an older server would hand `salaries` to everyone who reads the
+person, and would refuse `payroll` as an unknown field.
+
+### Capability
+
+`salaries: 1`.
+
+### Classes
+
+`PersonRules` (`SALARIES`, in `ADMIN_ONLY`), `OfficeCostRules` (`payroll`).
+
+## Bank import removed, 0.52.0 (2026-12-04)
+
+The Mac app no longer reads bank statements; the server drops what only
+the bank import used. `api: 2` unchanged, no migration.
+
+- **Gone:** `POST /bank/entries` (`404`), the record kind `bank` (a read,
+  write, delete, restore or batch write of `bank/…` is `400`, unknown
+  kind), the capability `bank_entries` and the error code
+  `bank_entries_only`.
+- **Stored rows stay.** Records of kind `bank` already in a team are not
+  deleted. Nobody reads them any more (not in `GET /records`, the delta or
+  the history), the team backup leaves them out, an import skips them in
+  older backups, and an import that replaces the team does not tombstone
+  them. Deleting the team deletes them with everything else.
+- **Stays:** everything of «Payments and bank accounts, 0.40.0» – bank
+  accounts in `setting/office_costs` (schema 2), payments with `source`,
+  `key` and `kind` (`bank_key` and `payment_kind` on the wire), the
+  invoice's `reference`, `payment_from_bank`, `paid_on`/`bank_key` on
+  receipts and expense reports, `POST /expense-reports/{key}/payment` with
+  `bank_admin_only`.
+
+### Capability
+
+`bank_entries` is gone; no new flag.
+
+### Classes
+
+`BankRules`, `BankService` and `BankController` removed; their constants
+for what stays in `OfficeCostRules` (`CATEGORIES`, `ACCOUNT_PATTERN`) and
+`InvoiceRules` (`SOURCES`); `RecordValidator::RETIRED_KINDS`.
+
+## Status before archiving, uncapped Job progress, quote number preview, 0.52.0 – `project_archive: 1`, `jobs: 6`, `quotes: 6`
+
+Three small additions. `api: 2` unchanged, no migration, no new table or
+column.
+
+### Project: `status_before_archive` (`project_archive: 1`)
+
+The status a project had before it was archived, written by the client
+that archives it: `null` or a project status other than `archived` (also
+the old German names, `archiviert` excluded); anything else `422 invalid`
+(“Unknown project status. Allowed: draft, quoted, declined, active,
+running, paused, completed.”, `field: status_before_archive`). The field
+stays when the project is brought back (an undo archives again without a
+new value). A client that brings a project back sets this status, so the
+result is the same on every client; without the field it falls back to
+its own memory, then `completed`. Older servers store the field as any
+other unknown project field; clients send it only with the flag.
+
+```json
+{ "id": "d200", "codes": ["D200"], "status": "archived", "status_before_archive": "paused" }
+```
+
+### `POST /jobs/progress`: hours as booked (`jobs: 6`)
+
+The server stores the reported hours as they are, also above the Job's
+`hours`, so a Lead or Team Admin sees the overbooking. Unchanged: reaching
+`hours` makes an In Progress Job Done (`reason: fulfilled`); a Done Job
+whose progress is at or above `hours` is not reopened; what a Job holds of
+its work package stays capped at its `hours` (`JobRules::hold`); the
+weekly remaining hours stay `max(0, hours − progress)`. Clients report
+only hours booked up to today. Older servers cap at `hours`.
+
+### `GET /quotes/{key}/next-number?year=2026` (`quotes: 6`)
+
+```json
+GET /quotes/q-1/next-number?year=2026
+→ { "number": "OF-2026-012", "year": 2026 }
+```
+
+- The number `POST /quotes/{key}/issue` would give this quote now, from
+  the team's quote counter and `setting/settings.quote_number` (same
+  pattern, project key or draft code, customer key). **Nothing is taken:**
+  the counter stays, as for `GET /invoices/next-number`.
+- A quote that already has a `number` gets it back.
+- `year`: integer (or digits) 1900–9999, otherwise `422`; missing: the
+  current year (UTC). The issue uses the year of its `date`.
+- Rights as for the issue: Team Admins and the quote's or project's Leads;
+  anyone else `403 quote_lead_only`. Unknown quote `404`. 120 per minute.
+- Two clients may see the same preview; the number is fixed by the issue
+  (which may still answer `409 quote_number_taken` if a quote carries it).
+
+### Capability
+
+```json
+"timesister": { …, "jobs": 6, "quotes": 6, "project_archive": 1 }
+```
+
+### Classes
+
+`ProjectRules::BEFORE_ARCHIVE`; `JobFlow::progress` without the cap;
+`QuoteRules::formatNumber` (shared by the issue and the preview),
+`QuoteIssueService::previewNumber`, `DocumentTreeController::previewQuoteNumber`.

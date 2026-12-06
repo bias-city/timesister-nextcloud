@@ -152,6 +152,15 @@ class RoleScopeTest extends TestCase {
 		$this->assertSame(['customers' => ['K1'], 'bookings' => true], ProjectAccess::scopeChange($d('{"leads":["lea"],"customer":"K1"}'), null), 'deleted');
 	}
 
+	/** Stored rows of a retired kind (`bank`) reach nobody, not even Team Admins. */
+	public function testRetiredKindUnread(): void {
+		$rights = self::rights(['lea' => ['JB1']]);
+		foreach ([new Membership('lea', 1, 'lead'), new Membership('petra', 1, 'admin'), new Membership('mia', 1, 'user')] as $m) {
+			$this->assertFalse($rights->canRead($m, 'bank', 'main.2026', [], [$m->uid]), $m->role);
+			$this->assertFalse($rights->canRead($m, 'bank', 'rules', [], [$m->uid]), $m->role);
+		}
+	}
+
 	public function testRightsPerKind(): void {
 		$rights = self::rights(['lea' => ['JB1'], 'luca' => ['TK1']]);
 		$lead = new Membership('lea', 1, 'lead');
@@ -230,7 +239,7 @@ class RoleScopeTest extends TestCase {
 		$this->assertSame(1, $cap['lead_scope']);
 		$this->assertSame(1, $cap['booking_reports']);
 		$this->assertSame(1, $cap['job_fits']);
-		$this->assertSame(5, $cap['quotes'], 'the kind quote (0.16.0), as a subtree with budgets (0.27.0), issued with texts (0.32.0), withdrawn (0.50.0)');
+		$this->assertSame(6, $cap['quotes'], 'the kind quote (0.16.0), as a subtree with budgets (0.27.0), issued with texts (0.32.0), withdrawn (0.50.0), next-number (0.52.0)');
 		$this->assertSame(1, $cap['cost_rates']);
 		$this->assertSame(1, $cap['derived_lead']);
 		$this->assertArrayNotHasKey('lead_reach', $cap);

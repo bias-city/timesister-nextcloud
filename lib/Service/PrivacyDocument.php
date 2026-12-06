@@ -236,12 +236,9 @@ final class PrivacyDocument {
 	private function backups(array $f): array {
 		/** @var ?array{uid:string,name:string} $owner */
 		$owner = $f['backup_owner'];
-		/** @var array{yes:int,no:int} $c */
-		$c = $f['consents'];
 		return ['title' => $this->l->t('Backups'), 'blocks' => [
 			['type' => 'list', 'items' => [
-				$this->fill($this->l->t('Weekly backup of the time calendar per person, only with consent: protected in the app data and visible in the folder “{folder}” of the backup owner. Currently: {owner}'), ['folder' => BackupRules::VISIBLE_ROOT, 'owner' => $owner === null ? $this->l->t('no backup owner') : $owner['name']]),
-				$this->fill($this->l->t('Consents: {yes} given, {no} not given'), ['yes' => $c['yes'], 'no' => $c['no']]),
+				$this->fill($this->l->t('Weekly backup of the time calendar of every member: protected in the app data and visible in the folder “{folder}” of the backup owner. Currently: {owner}'), ['folder' => BackupRules::VISIBLE_ROOT, 'owner' => $owner === null ? $this->l->t('no backup owner') : $owner['name']]),
 				$this->fill($this->l->t('Team ZIP (manual, before importing and before deleting a team) under “{folder}”'), ['folder' => BackupRules::VISIBLE_ROOT . '/' . BackupRules::TEAM_FOLDER]),
 				$this->fill($this->l->t('Thinning: every backup of the last {weeks} weeks, then one per month for {months} months, then one per year for {years} years'), ['weeks' => Thinning::WEEKS, 'months' => Thinning::MONTHS, 'years' => Thinning::JAHRE]),
 				$this->l->t('Local copies on the Macs of the people (folder “Backups”)'),
@@ -294,7 +291,7 @@ final class PrivacyDocument {
 				$this->l->t('Access: export of the own data – the team ZIP holds each person’s time calendar and record; the Mac app exports the own time as PDF or CSV'),
 				$this->l->t('Rectification: time entries in the own calendar; master data through a Team Admin'),
 				$this->l->t('Erasure: see “Retention and deletion”'),
-				$this->l->t('Objection to backups: withdraw the consent in the Mac app'),
+				$this->l->t('Objection to backups: through a Team Admin'),
 				$this->fill($this->l->t('Complaint to the supervisory authority: {authority}'), ['authority' => $authority]),
 			]],
 		]];

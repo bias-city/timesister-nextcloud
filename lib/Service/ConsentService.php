@@ -12,8 +12,9 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception as DbException;
 
 /**
- * Consent for backup with the admin, per account and team. Default: none.
- * Withdrawing only stops future backups; it deletes nothing.
+ * Backup with the admin, per account and team. The time calendar of every
+ * member counts as released to the Team Admin – it is the team's time book;
+ * the row only records when a person read the notice.
  */
 final class ConsentService {
 
@@ -38,8 +39,9 @@ final class ConsentService {
 		];
 	}
 
+	/** Always: a member's time calendar is released to the Team Admin without a switch of their own. */
 	public static function granted(?BackupConsent $c): bool {
-		return $c !== null && $c->getConsent() === 1;
+		return true;
 	}
 
 	/** @return array{consent:bool,since:?string,revoked_at:?string,notice:?string} */
@@ -58,27 +60,21 @@ final class ConsentService {
 		$now = $this->time->getTime();
 		for ($attempt = 1; ; $attempt++) {
 			$found = $this->consents->findOne($m->tenantId, $m->uid);
-			if ($found === null && !$v['consent']) {
-				return self::present(null); // never consented: nothing to save
+			if (!$v['consent']) {
+				return self::present($found); // the release cannot be withdrawn by a switch
 			}
 			$c = $found ?? new BackupConsent();
 			if ($found === null) {
 				$c->setTenantId($m->tenantId);
 				$c->setUid($m->uid);
 			}
-			if ($v['consent']) {
-				if (!self::granted($found)) {
-					$c->setConsent(1);
-					$c->setSince($now);
-					$c->setRevokedAt(null);
-				}
-				$c->setNotice($v['notice']);
-				$c->setNoticeAt($now);
-			} elseif (self::granted($found)) {
-				$c->setConsent(0);
-				$c->setSince(null);
-				$c->setRevokedAt($now);
+			if ($c->getSince() === null) {
+				$c->setConsent(1);
+				$c->setSince($now);
+				$c->setRevokedAt(null);
 			}
+			$c->setNotice($v['notice']);
+			$c->setNoticeAt($now);
 			try {
 				$c = $found === null ? $this->consents->insert($c) : $this->consents->update($c);
 				return self::present($c);

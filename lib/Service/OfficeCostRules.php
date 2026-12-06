@@ -16,7 +16,7 @@ namespace OCA\TimeSister\Service;
  * note?, month13? 1–12, percent? 0–100, account?}, `balances[]` {date,
  * amount, note?}, `reserve` (number ≥ 0 or null), `credit_limit` (number
  * ≥ 0 or null, since 0.35.0: the overdraft the bank grants), `schema`
- * (integer). Schema 2 (0.40.0, PLAN-BANK §3.1): `accounts[]` {id, name,
+ * (integer). Schema 2 (0.40.0): `accounts[]` {id, name,
  * currency?, iban_fp?, role, credit_limit?, balances[] {date, amount,
  * source, note?}} and `experience_off[]`; a stored record with accounts
  * takes no write without them ({@see checkSchema()}).
@@ -31,6 +31,10 @@ final class OfficeCostRules {
 	public const NOTE_MAX = 500;
 	public const ACCOUNTS_MAX = 20;
 	public const ROLES = ['main', 'savings', 'vat', 'other'];
+	/** The categories of `experience_off[]`. */
+	public const CATEGORIES = ['receivables', 'other_in', 'salaries', 'social', 'rent', 'insurance', 'licenses', 'vat', 'costs', 'expenses', 'bank', 'other_out', 'internal'];
+	/** An account ID (`accounts[].id`, `costs[].account`). */
+	public const ACCOUNT_PATTERN = '/^(?!rules$|plan$)[a-z0-9][a-z0-9-]{0,31}$/';
 	private const COST_FIELDS = ['id', 'name', 'amount', 'due_day', 'rhythm', 'from', 'to', 'kind', 'note', 'month13', 'percent', 'account'];
 	private const BALANCE_FIELDS = ['date', 'amount', 'note', 'source'];
 	private const ACCOUNT_FIELDS = ['id', 'name', 'currency', 'iban_fp', 'role', 'credit_limit', 'balances'];
@@ -72,16 +76,40 @@ final class OfficeCostRules {
 						throw ApiException::invalid('Every bank account ID once.')->field('accounts');
 					}
 					break;
+				case 'payroll':
+					self::validatePayroll($value);
+					break;
 				case 'experience_off':
-					self::checkList($key, $value, count(BankRules::CATEGORIES));
+					self::checkList($key, $value, count(self::CATEGORIES));
 					foreach ($value as $c) {
-						if (!in_array($c, BankRules::CATEGORIES, true)) {
+						if (!in_array($c, self::CATEGORIES, true)) {
 							throw ApiException::invalidField('experience_off');
 						}
 					}
 					break;
 				default:
 					throw ApiException::invalid(Message::of('Unknown office costs field “{field}”.', ['field' => $key]));
+			}
+		}
+	}
+
+	/** `payroll`: null or the team's rule for salaries per person – deductions and contributions in percent, the month of the 13th salary, pay day and the day the social insurance is paid. */
+	private static function validatePayroll(mixed $p): void {
+		if ($p === null) {
+			return;
+		}
+		if (!$p instanceof \stdClass) {
+			throw ApiException::invalidField('payroll');
+		}
+		foreach (get_object_vars($p) as $k => $v) {
+			$ok = match ($k) {
+				'employee_percent', 'employer_percent' => self::isNumber($v) && $v >= 0 && $v <= 100,
+				'month13' => is_int($v) && $v >= 1 && $v <= 12,
+				'pay_day', 'social_day' => is_int($v) && $v >= 1 && $v <= 31,
+				default => throw ApiException::invalid(Message::of('Unknown office costs field “{field}”.', ['field' => "payroll.$k"])),
+			};
+			if (!$ok) {
+				throw ApiException::invalidField("payroll.$k");
 			}
 		}
 	}
@@ -154,7 +182,7 @@ final class OfficeCostRules {
 			throw ApiException::invalid(Message::of('“{field}” must be null or a number from 0 to 100.', ['field' => "$p.percent"]));
 		}
 		$a = $c->account ?? null;
-		if ($a !== null && (!is_string($a) || preg_match(BankRules::ACCOUNT_PATTERN, $a) !== 1)) {
+		if ($a !== null && (!is_string($a) || preg_match(self::ACCOUNT_PATTERN, $a) !== 1)) {
 			throw ApiException::invalidField("$p.account");
 		}
 	}
@@ -171,7 +199,7 @@ final class OfficeCostRules {
 			}
 		}
 		$id = $a->id ?? null;
-		if (!is_string($id) || preg_match(BankRules::ACCOUNT_PATTERN, $id) !== 1) {
+		if (!is_string($id) || preg_match(self::ACCOUNT_PATTERN, $id) !== 1) {
 			throw ApiException::invalidField("$p.id");
 		}
 		self::checkText("$p.name", $a->name ?? null, self::NAME_MAX, false);
@@ -227,7 +255,7 @@ final class OfficeCostRules {
 			throw ApiException::invalid(Message::of('“{field}” must be a number.', ['field' => "$p.amount"]));
 		}
 		self::checkText("$p.note", $b->note ?? null, self::NOTE_MAX, false);
-		if (!in_array($b->source ?? 'manual', BankRules::SOURCES, true)) {
+		if (!in_array($b->source ?? 'manual', InvoiceRules::SOURCES, true)) {
 			throw ApiException::invalidField("$p.source");
 		}
 	}

@@ -55,7 +55,7 @@ class IssueRulesTest extends TestCase {
 
 	public function testCapability(): void {
 		$cap = (new Capabilities($this->createMock(IAppManager::class)))->getCapabilities()['timesister'];
-		$this->assertSame([2, 1, 5, 1, 2], [$cap['invoice_documents'], $cap['e_invoice'], $cap['quotes'], $cap['quote_documents'], $cap['invoice_layout']], '0.32.0, quotes 5 since 0.50.0');
+		$this->assertSame([2, 1, 6, 1, 2], [$cap['invoice_documents'], $cap['e_invoice'], $cap['quotes'], $cap['quote_documents'], $cap['invoice_layout']], '0.32.0, quotes 6 since 0.52.0');
 		$g = ApiException::gone();
 		$this->assertSame(410, $g->getStatus());
 	}

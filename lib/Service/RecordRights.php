@@ -76,6 +76,10 @@ final class RecordRights {
 	 * @param ?Record $record the stored record (invoices, quotes: its data decides)
 	 */
 	public function canRead(Membership $m, string $kind, string $key, array $accounts, array $ownKeys, ?Record $record = null): bool {
+		if (RecordValidator::isRetired($kind)) {
+			// Old rows of a retired kind stay in the table, unread by anyone.
+			return false;
+		}
 		if ($kind === QuoteRules::KIND) {
 			// Team Admins; Leads those naming them or of a project they lead, also as a tombstone.
 			return $m->manages() || ($this->ledProjects($m) !== []
@@ -104,8 +108,8 @@ final class RecordRights {
 		if (BookingRules::isKind($kind)) {
 			return BookingRules::canRead($m->role, $m->uid, $kind, $key, $m->manages() ? [] : $this->ledProjects($m));
 		}
-		// 0.27.0: office costs, balances and reserve (cashflow) reach Team Admins only; 0.40.0 the bank too.
-		if (($kind === 'setting' && $key === OfficeCostRules::KEY) || $kind === BankRules::KIND) {
+		// 0.27.0: office costs, balances and reserve (cashflow) reach Team Admins only.
+		if ($kind === 'setting' && $key === OfficeCostRules::KEY) {
 			return $m->manages();
 		}
 		if (!$this->policy->canRead($m, $kind, $key, $accounts)) {
@@ -165,10 +169,6 @@ final class RecordRights {
 	public function requireWrite(Membership $m, string $kind, string $key): void {
 		if ($kind === ExchangeRateRules::KIND) {
 			throw ApiException::forbidden('Exchange rates are written by the server only.')->code(ErrorCode::EXCHANGE_RATE_SERVER_ONLY);
-		}
-		if ($kind === BankRules::KIND) {
-			BankRules::requireAdmin($m);
-			return;
 		}
 		if ($kind === RecordValidator::BILLING) {
 			BillingRules::requirePerson($key);

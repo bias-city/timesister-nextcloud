@@ -156,6 +156,15 @@ class ZipRulesTest extends TestCase {
 		$this->assertSame('old', ZipRules::mapKey('project', 'old', $m), 'project keys are not accounts');
 	}
 
+	public function testCalendarMoved(): void {
+		$url = 'https://old.example/remote.php/dav/calendars/old/zeit-old/';
+		$this->assertTrue(ZipRules::calendarMoved($url, ['old' => 'new'], 'old.example'), 'another account takes over');
+		$this->assertTrue(ZipRules::calendarMoved($url, ['old' => null], 'old.example'), 'the account is dropped');
+		$this->assertTrue(ZipRules::calendarMoved($url, ['old' => 'old'], 'new.example'), 'another host');
+		$this->assertFalse(ZipRules::calendarMoved($url, ['old' => 'old'], 'OLD.example'), 'same account, same host');
+		$this->assertFalse(ZipRules::calendarMoved($url, [], ''), 'host unknown: kept');
+	}
+
 	public function testMapData(): void {
 		$m = ['old' => 'new', 'gone' => null];
 		$person = Json::decode('{"login":"old","accounts":["old","gone","other"],"name":"Mia"}');

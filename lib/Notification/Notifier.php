@@ -31,6 +31,7 @@ final class Notifier implements INotifier {
 	public const JOB_REOPENED = JobMessages::REOPENED;
 	public const JOB_DONE = JobMessages::DONE;
 	public const JOB_DELETED = JobMessages::DELETED;
+	public const JOB_RESTORED = JobMessages::RESTORED;
 
 	public function __construct(
 		private IFactory $l10nFactory,

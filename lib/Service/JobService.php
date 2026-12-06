@@ -321,6 +321,30 @@ final class JobService {
 		});
 	}
 
+	/**
+	 * Restore a deleted Job: only whoever deleted it, from the tombstone
+	 * ({@see JobFlow::restore}); the same rules as any write, a new version.
+	 *
+	 * @return array<string,mixed> the Job again
+	 */
+	public function restore(Membership $m, string $key): array {
+		JobRules::checkKey($key);
+		return $this->locked($m, function (int $rev, int $ts) use ($m, $key): array {
+			$cur = $this->records->findOne($m->tenantId, 'job', $key);
+			$deleted = $cur !== null && $cur->isTombstone();
+			// Only those who were part of the Job learn about it.
+			$visible = $cur !== null && ($deleted ? in_array($m->uid, $cur->accountList(), true)
+				: $this->access->view($m, $cur, $this->recordService->ownKeys($m)) === JobRules::VIEW_FULL);
+			$job = JobFlow::restore($visible ? JobAccess::decode($cur) : null, $deleted, $cur?->getModifiedBy(), $m->uid, Time::iso($ts) ?? '');
+			unset($job['names']);
+			$this->checkRules($m, $job);
+			$rec = $this->store($m, $cur, $key, $job, $rev, $ts);
+			return ['write' => true, 'record' => $rec, 'after' => function () use ($m, $job): void {
+				$this->notify->send(Notifier::JOB_RESTORED, $job, self::activeUids($job), $m->uid);
+			}];
+		});
+	}
+
 	// --------------------------------------------------------- progress
 
 	/**

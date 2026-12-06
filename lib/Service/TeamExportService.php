@@ -61,6 +61,8 @@ final class TeamExportService {
 		private ITimeFactory $time,
 		private LoggerInterface $logger,
 		private EntryMapper $entries,
+		private InvoicingArchive $invoicing,
+		private DocumentArchive $documents,
 	) {
 	}
 
@@ -70,7 +72,7 @@ final class TeamExportService {
 	/**
 	 * Writes the ZIP to a temporary file.
 	 *
-	 * @return array{path:string,name:string,size:int,calendars:list<string>,missing:list<string>} 0.43.0: which time calendars are in the ZIP, which exist but are not
+	 * @return array{path:string,name:string,size:int,calendars:list<string>,missing:list<string>,documents:array{folder:?string,files:int,bytes:int,left_out:int}} 0.43.0: which time calendars are in the ZIP, which exist but are not
 	 */
 	public function build(Tenant $t): array {
 		$now = $this->time->getTime();
@@ -91,9 +93,11 @@ final class TeamExportService {
 		foreach ($this->recordFiles($tid) as $p => $json) {
 			$put($p, $json);
 		}
-		// 0.18.0: the ledger and the frozen invoices, for reading; an import never recreates them.
+		// 0.18.0: the ledger and the frozen invoices, for reading.
 		$put(ZipRules::LEDGER, Json::encode(self::toObject(['entries' => array_map(static fn (InvLedger $e): array => $e->present(), $this->ledger->findAll($tid))])));
 		$put(ZipRules::INVOICES, Json::encode(self::toObject(['invoices' => array_map(fn (InvInvoice $i): array => $this->issues->fixedOf($i), $this->invoices->findAll($tid))])));
+		// The same as rows, so an import into a team without invoicing brings it back unchanged.
+		$put(InvoicingArchiveRules::FILE, Json::encode(self::toObject($this->invoicing->rows($tid))));
 		foreach ([[InvoiceTemplateStore::INVOICE, ZipRules::TEMPLATE, ZipRules::TEMPLATE_META],
 			[InvoiceTemplateStore::QUOTE, ZipRules::QUOTE_TEMPLATE, ZipRules::QUOTE_TEMPLATE_META]] as [$kind, $file, $metaFile]) {
 			$template = $this->template($tid, $kind);
@@ -131,11 +135,13 @@ final class TeamExportService {
 				$put(ZipRules::listPath($uid), IcsJoiner::join($parts, self::LIST_PRODID), ['uid' => $uid, 'list' => true]);
 			}
 		}
+		// The filed accounting documents (invoices, receipts …) of the backup owner.
+		$documents = $this->documents->export($t, $put);
 		$appVersion = $this->appManager->getAppVersion(Application::APP_ID);
 		// 0.43.0: README.md explains the archive to a person or an AI without the app.
 		$kinds = [];
 		foreach ($this->records->findAll($tid) as $r) {
-			if (!$r->isTombstone()) {
+			if (!$r->isTombstone() && !RecordValidator::isRetired($r->getKind())) {
 				$kinds[$r->getKind()] = ($kinds[$r->getKind()] ?? 0) + 1;
 			}
 		}
@@ -157,7 +163,7 @@ final class TeamExportService {
 		$zip->close();
 		$size = filesize($path);
 		return ['path' => $path, 'name' => ZipRules::zipName($t->getSlug(), $now), 'size' => $size === false ? 0 : $size,
-			'calendars' => $calendars, 'missing' => $missing];
+			'calendars' => $calendars, 'missing' => $missing, 'documents' => $documents];
 	}
 
 	/**
@@ -262,6 +268,10 @@ final class TeamExportService {
 		}
 		$out = [];
 		foreach ($this->records->findAll($tid) as $r) {
+			if (RecordValidator::isRetired($r->getKind())) {
+				// Rows of a retired kind stay in the table, outside the archive.
+				continue;
+			}
 			$raw = $r->getData();
 			$row = [
 				'kind' => $r->getKind(),

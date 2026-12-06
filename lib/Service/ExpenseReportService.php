@@ -153,7 +153,9 @@ final class ExpenseReportService {
 	 * null takes it back. Team Admins. @return array<string,mixed> the record
 	 */
 	public function payment(Membership $m, string $key, \stdClass $body): array {
-		BankRules::requireAdmin($m);
+		if (!$m->manages()) {
+			throw ApiException::forbidden('Only Team Admins read and write bank entries.')->code(ErrorCode::BANK_ADMIN_ONLY);
+		}
 		RecordValidator::checkAddress(ExpenseReportRules::KIND, $key);
 		$paid = $body->paid_on ?? null;
 		if ($paid !== null) {

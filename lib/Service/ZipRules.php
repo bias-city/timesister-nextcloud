@@ -28,7 +28,7 @@ final class ZipRules {
 	/** 0.34.0: the team's quote template and its meta, the same form. */
 	public const QUOTE_TEMPLATE = 'templates/quote.docx';
 	public const QUOTE_TEMPLATE_META = 'templates/quote.json';
-	/** 0.18.0: the invoice ledger and the frozen invoices, for reading only – an import never recreates them. */
+	/** 0.18.0: the invoice ledger and the frozen invoices, for reading; an import restores from `invoicing.json`. */
 	public const LEDGER = 'ledger.json';
 	/** 0.43.0: the explanation of the archive, and the team's vacation calendar. */
 	public const README = 'README.md';
@@ -319,6 +319,22 @@ final class ZipRules {
 			return array_map(fn (mixed $v): mixed => self::mapData($v, $mapping, $parent), $data);
 		}
 		return $data;
+	}
+
+	/**
+	 * A person's time calendar address does not survive a move: true when
+	 * its owner becomes another account here or it lies on another host.
+	 * The Mac app notes the address again at the person's next sign-in.
+	 */
+	public static function calendarMoved(string $url, array $mapping, string $host): bool {
+		if (preg_match('~/calendars/([^/]+)/~', $url, $m) === 1) {
+			$owner = rawurldecode($m[1]);
+			if (array_key_exists($owner, $mapping) && $mapping[$owner] !== $owner) {
+				return true;
+			}
+		}
+		$from = parse_url($url, PHP_URL_HOST);
+		return $host !== '' && is_string($from) && strcasecmp($from, $host) !== 0;
 	}
 
 	/** `…/calendars/<old>/…` → the new owner's path. */

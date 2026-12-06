@@ -71,7 +71,6 @@ use OCP\DB\Types;
  * @method string getIssuedBy()
  * @method void setIssuedBy(string $issuedBy)
  * @method string getDueOn()
- * @method void setDueOn(string $dueOn)
  * @method string|null getPaidOn()
  * @method void setPaidOn(?string $paidOn)
  * @method string|null getPaidBy()
@@ -272,6 +271,15 @@ final class InvInvoice extends Entity {
 		$this->addType('documentsJson', Types::STRING);
 		$this->addType('createdAt', Types::INTEGER);
 		$this->addType('modifiedAt', Types::INTEGER);
+	}
+
+	/**
+	 * The due day, always written: a reversal or credit note stores it empty (0.51.0),
+	 * which equals the default, and the generic setter would leave the NOT NULL column out of the insert.
+	 */
+	public function setDueOn(string $dueOn): void {
+		$this->dueOn = $dueOn;
+		$this->markFieldUpdated('dueOn');
 	}
 
 	/** Issued or paid: the invoice counts, its hours are billed. */

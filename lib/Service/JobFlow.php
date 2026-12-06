@@ -8,7 +8,8 @@ namespace OCA\TimeSister\Service;
 
 /**
  * The transitions of a Job: offer, change, accept, counter-propose, answer
- * the counter-proposal, decline, return, declare Done, paid, progress.
+ * the counter-proposal, decline, return, declare Done, paid, progress,
+ * restore.
  * Pure: takes the Job as an array and returns the new one; a transition
  * that is already done returns the Job unchanged (a resent request is not
  * an error). Who may manage a Job (Lead, Team Admin) the caller checks;
@@ -390,7 +391,8 @@ final class JobFlow {
 	}
 
 	/**
-	 * The booked hours from the assignee's client, capped at the volume.
+	 * The booked hours from the assignee's client, as booked: since 0.52.0
+	 * (`jobs: 6`) not capped at the volume, so going above stays visible.
 	 * Reaching the volume makes the Job Done by itself. `null`: this Job is
 	 * not the caller's to report.
 	 *
@@ -401,7 +403,6 @@ final class JobFlow {
 		if (($job['assignee'] ?? null) !== $uid || !in_array($job['state'], [JobRules::IN_PROGRESS, JobRules::DONE], true)) {
 			return null;
 		}
-		$hours = min($hours, (float)$job['hours']);
 		$old = (array)($job['progress'] ?? []);
 		if (abs((float)($old['hours'] ?? 0) - $hours) < JobRules::EPS && (bool)($old['invoiced'] ?? false) === $invoiced) {
 			return $job;
@@ -435,6 +436,27 @@ final class JobFlow {
 		if ($job['state'] !== JobRules::IN_PROGRESS || $job['assignee'] !== $uid) {
 			throw ApiException::conflict(Message::of('This {job} is not {in_progress} with you.', ['job' => JobWord::JOB, 'in_progress' => JobWord::IN_PROGRESS]));
 		}
+	}
+
+	/**
+	 * Restore a deleted Job (`jobs_restore: 1`): only from its tombstone and
+	 * only by whoever deleted it, the sender. The last version comes back as
+	 * it was, with a log entry.
+	 *
+	 * @param ?array<string,mixed> $last the last version (the tombstone keeps it); null if there is none to see
+	 * @return array<string,mixed>
+	 */
+	public static function restore(?array $last, bool $deleted, ?string $deletedBy, string $uid, string $now): array {
+		if ($last === null || $last === []) {
+			throw ApiException::notFound(Message::of('This {job} does not exist.', ['job' => JobWord::JOB]));
+		}
+		if (!$deleted) {
+			throw ApiException::invalid(Message::of('This {job} is not deleted.', ['job' => JobWord::JOB]));
+		}
+		if (($last['sender'] ?? null) !== $uid || $deletedBy !== $uid) {
+			throw ApiException::forbidden(Message::of('Only the person who deleted this {job} restores it.', ['job' => JobWord::JOB]));
+		}
+		return self::log($last, $now, $uid, 'restore');
 	}
 
 	/**

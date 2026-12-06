@@ -38,6 +38,18 @@ class PersonRulesTest extends TestCase {
 		self::assertSame('', self::outcome(fn () => PersonRules::validate(self::obj('{"login":"a","billing_rates":{"from":"x"}}'))));
 	}
 
+	public function testSalaries(): void {
+		self::assertSame('', self::outcome(fn () => PersonRules::validate(self::obj('{"login":"a","salaries":[{"from":"2026-01-01","amount":8000,"months":13},{"from":"2027-01-01","amount":0}]}'))));
+		self::assertStringContainsString('salaries', self::outcome(fn () => PersonRules::validate(self::obj('{"login":"a","salaries":[{"from":"2026-01-01","amount":8000,"months":15}]}'))));
+		self::assertSame('', self::outcome(fn () => PersonRules::validate(self::obj('{"login":"a","salaries":[{"from":"2026-01-01","amount":8000,"months":14,"month13":11,"month14":6}]}'))));
+		self::assertStringContainsString('salaries', self::outcome(fn () => PersonRules::validate(self::obj('{"login":"a","salaries":[{"from":"2026-01-01","amount":8000,"months":14,"month14":13}]}'))));
+		self::assertStringContainsString('salaries', self::outcome(fn () => PersonRules::validate(self::obj('{"login":"a","salaries":[{"from":"2026-01-01","amount":-1}]}'))));
+		self::assertStringContainsString('twice', self::outcome(fn () => PersonRules::validate(self::obj('{"login":"a","salaries":[{"from":"2026-01-01","amount":1},{"from":"2026-01-01","amount":2}]}'))));
+		// Never on the own person, never on a Lead's card.
+		self::assertObjectNotHasProperty('salaries', PersonAccess::own(self::obj('{"login":"a","salaries":[{"from":"2026-01-01","amount":8000}]}')));
+		self::assertObjectNotHasProperty('salaries', PersonAccess::card(self::obj('{"login":"a","salaries":[{"from":"2026-01-01","amount":8000}]}')));
+	}
+
 	public function testCompany(): void {
 		self::assertSame('', self::outcome(fn () => PersonRules::validate(self::obj('{"login":"a","company":"S2L"}'))));
 		self::assertSame('', self::outcome(fn () => PersonRules::validate(self::obj('{"login":"a","company":null}'))));

@@ -27,8 +27,8 @@ class ErrorCodeTest extends TestCase {
 		'FeeModelRules', 'LevelRules', 'CorrectionRules',
 		// 0.38.0: assigning a budget to a fixed invoice.
 		'InvoiceAssignService',
-		// 0.40.0: the bank and the schema of the office costs.
-		'BankRules', 'BankService', 'OfficeCostRules',
+		// 0.40.0: the schema of the office costs.
+		'OfficeCostRules',
 		// 0.41.0: the times of a correction.
 		'CorrectionTimes',
 		// 0.48.0: the invoicing mode manual.

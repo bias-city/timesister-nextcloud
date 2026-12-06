@@ -277,7 +277,20 @@ class QuoteRulesTest extends TestCase {
 			$this->assertSame($code, self::check(['project' => null, 'project_draft' => ['code' => $bad, 'name' => 'X']]), var_export($bad, true));
 		}
 		$this->assertSame('422 A quote has either “project” or “project_draft”, not both.', self::check(['project' => 'd200', 'project_draft' => ['code' => 'N400', 'name' => 'X']]));
-		$this->assertSame(5, (new Capabilities($this->createMock(IAppManager::class)))->getCapabilities()['timesister']['quotes']);
+		$this->assertSame(6, (new Capabilities($this->createMock(IAppManager::class)))->getCapabilities()['timesister']['quotes']);
+	}
+
+	/** 0.52.0 (`quotes: 6`): one formatting for the issue and its preview – pattern, project key or draft code, customer key. */
+	public function testFormatNumber(): void {
+		$q = Json::decode('{"project":"d200","customer":"k1"}');
+		$draft = Json::decode('{"project":null,"project_draft":{"code":"N410","name":"School"},"customer":"k1"}');
+		$this->assertInstanceOf(\stdClass::class, $q);
+		$this->assertInstanceOf(\stdClass::class, $draft);
+		$this->assertSame('OF-2026-5', QuoteRules::formatNumber(null, $q, 5, 2026), 'default pattern');
+		$s = Json::decode('{"quote_number":{"pattern":"{project}/{customer}-{yy}-{no:3}","per_year":true,"start":1}}');
+		$this->assertInstanceOf(\stdClass::class, $s);
+		$this->assertSame('d200/k1-26-012', QuoteRules::formatNumber($s, $q, 12, 2026));
+		$this->assertSame('N410/k1-26-012', QuoteRules::formatNumber($s, $draft, 12, 2026), 'the draft code without a project');
 	}
 
 	/** 0.50.0 (`quotes: 5`): `withdrawn`, the day of the decision and the kind of loss. */
@@ -491,7 +504,7 @@ class QuoteRulesTest extends TestCase {
 
 	public function testCapabilityAndZip(): void {
 		$cap = (new Capabilities($this->createMock(IAppManager::class)))->getCapabilities()['timesister'];
-		$this->assertSame(5, $cap['quotes'], 'texts, attachments, issue since 0.32.0; withdrawn since 0.50.0');
+		$this->assertSame(6, $cap['quotes'], 'texts, attachments, issue since 0.32.0; withdrawn since 0.50.0; next-number since 0.52.0');
 		$this->assertSame(1, $cap['quote_documents']);
 		$mapped = ZipRules::mapData(self::data(), ['pblead' => 'lea', 'pbadmin' => 'petra']);
 		$this->assertInstanceOf(\stdClass::class, $mapped);

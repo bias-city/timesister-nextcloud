@@ -156,14 +156,14 @@ final class IssueRules {
 	}
 
 	/**
-	 * 0.40.0: where a payment comes from – `source` (camt, csv, manual), `key` of the bank
-	 * entry (≤ 160), `kind` (payment, writeoff, reversal).
+	 * 0.40.0: where a payment comes from – `source` (camt, csv, manual), `key` the statement
+	 * line's reference (≤ 160), `kind` (payment, writeoff, reversal).
 	 *
 	 * @return array{source:string,key:?string,kind:string}
 	 */
 	public static function paymentFrom(\stdClass $body): array {
 		$source = $body->source ?? 'manual';
-		if (!in_array($source, BankRules::SOURCES, true)) {
+		if (!in_array($source, InvoiceRules::SOURCES, true)) {
 			throw ApiException::invalidField('source');
 		}
 		// On the wire the payment carries `payment_kind` and `bank_key`: `kind` and `key` belong to

@@ -70,24 +70,9 @@ export async function sicherungen() {
 			&& ['since', 'revoked_at', 'notice'].every((k) => k in (prior1 || {})), prior1)
 		check('GET /backups/own-copy: enabled', typeof own1?.enabled === 'boolean', own1)
 		await ocs(U1, 'PUT', '/backups/own-copy', { enabled: false })
-		await ocs(U1, 'PUT', '/backups/consent', { consent: false })
-		const now0 = await ocs(U1, 'POST', '/backups/now', {})
-		check('without consent: POST /backups/now → 403 with the sentence from the contract', now0.status === 403 && now0.data?.error === 'forbidden' && now0.data?.message === REFUSED, now0.text)
-		// Nextcloud stores the Accept-Language of an account's first login as its
-		// language and prefers it afterwards; so the account language decides here.
-		const userPath = `/ocs/v2.php/cloud/users/${encodeURIComponent(U1.user)}`
-		const langBefore = (await ocs(ADMIN, 'GET', userPath)).data?.language || 'en'
-		try {
-			for (const [lang, what] of [['de', 'account language de'], ['de_DE', 'account language de_DE (formal)']]) {
-				await ocs(ADMIN, 'PUT', userPath, { key: 'language', value: lang })
-				const r = await ocs(U1, 'POST', '/backups/now', {})
-				check(`same call with ${what} → the German sentence (translation end to end)`, r.status === 403 && r.data?.message === REFUSED_DE, r.text)
-			}
-		} finally {
-			await ocs(ADMIN, 'PUT', userPath, { key: 'language', value: langBefore })
-		}
-		const up0 = await ocs(U1, 'POST', '/backups', { taken_on: '2099-12-29', ics_base64: b64('BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n') })
-		check('without consent: POST /backups → 403 with the sentence', up0.status === 403 && up0.data?.message === REFUSED, up0.text)
+		// Since 0.52.0 the time calendar always counts as released: switching off changes nothing.
+		const off0 = await ocs(U1, 'PUT', '/backups/consent', { consent: false })
+		check('PUT consent false → 200, still released', off0.status === 200 && off0.data?.consent === true, off0.text)
 		expect('consent without notice', await ocs(U1, 'PUT', '/backups/consent', { consent: true }), 422, 'invalid')
 		expect('notice too long', await ocs(U1, 'PUT', '/backups/consent', { consent: true, notice: 'x'.repeat(33) }), 422, 'invalid')
 		expect('consent is not a boolean', await ocs(U1, 'PUT', '/backups/consent', { consent: 'ja', notice: NOTICE }), 400, 'invalid')
@@ -139,16 +124,11 @@ export async function sicherungen() {
 		const en = await ocs(U1, 'PUT', '/backups/own-copy', { enabled: true })
 		check('PUT /backups/own-copy → enabled true', en.status === 200 && en.data?.enabled === true, en.text)
 		expect('enabled is not a boolean', await ocs(U1, 'PUT', '/backups/own-copy', { enabled: 'ja' }), 400, 'invalid')
-		const adminBefore = await dav(A, 'GET', davPath('zbadmin', path))
 		const onlyOwn = await ocs(U1, 'POST', '/backups/now')
-		check('own copy only: response { own_copy }', onlyOwn.status === 200 && onlyOwn.data?.own_copy === ownPath && !('id' in (onlyOwn.data || {})), onlyOwn.text)
+		check('own copy on: response carries own_copy', onlyOwn.status === 200 && onlyOwn.data?.own_copy === ownPath, onlyOwn.text)
 		const mine = await dav(U1, 'GET', davPath('zbuser1', ownPath))
 		check('… file via WebDAV at zbuser1, full calendar', mine.status === 200 && mine.text.startsWith('BEGIN:VCALENDAR')
 			&& mine.text.trimEnd().endsWith('END:VCALENDAR'), `HTTP ${mine.status}`)
-		const listC = (await ocs(U1, 'GET', '/backups')).data || []
-		const adminAfter = await dav(A, 'GET', davPath('zbadmin', path))
-		check('… no new entry in /backups, nothing new at zbadmin', JSON.stringify(listC) === JSON.stringify(listB)
-			&& adminAfter.status === adminBefore.status && adminAfter.text === adminBefore.text)
 		check('… zbadmin does not see the own copy', (await dav(A, 'GET', davPath('zbuser1', ownPath))).status !== 200)
 
 		await ocs(U1, 'PUT', '/backups/consent', { consent: true, notice: NOTICE })
@@ -157,13 +137,12 @@ export async function sicherungen() {
 			&& (await dav(A, 'GET', davPath('zbadmin', both.data?.file_path || 'x'))).status === 200
 			&& (await dav(U1, 'GET', davPath('zbuser1', ownPath))).status === 200, both.text)
 
-		head('Withdrawing consent')
+		head('Consent cannot be withdrawn')
 		await ocs(U1, 'PUT', '/backups/own-copy', { enabled: false })
 		const off = await ocs(U1, 'PUT', '/backups/consent', { consent: false })
-		check('withdrawn: consent false, revoked_at, version stays', off.status === 200 && off.data?.consent === false
-			&& ISO.test(off.data?.revoked_at) && off.data?.since === null && off.data?.notice === NOTICE, off.text)
-		const stopped = await ocs(U1, 'POST', '/backups/now')
-		check('no new backup afterwards (403)', stopped.status === 403 && stopped.data?.message === REFUSED, stopped.text)
+		check('withdrawing changes nothing: consent true, version stays', off.status === 200 && off.data?.consent === true
+			&& off.data?.revoked_at === null && off.data?.notice === NOTICE, off.text)
+		expect('backup still possible afterwards', await ocs(U1, 'POST', '/backups/now'), 200)
 		expect('existing backup stays readable', await ocs(U1, 'GET', `/backups/${now.data?.id}`), 200)
 		check('the admin\'s copy stays', (await dav(A, 'GET', davPath('zbadmin', path))).status === 200)
 	} finally {
@@ -207,15 +186,14 @@ async function testkonto() {
 			return
 		}
 		const ownFile = davPath(uid, `TimeSister Backups/${today()}.ics`)
-		check('job without consent and without an own copy: nothing', ((await ocs(who, 'GET', '/backups')).data || []).length === 0
-			&& (await dav(who, 'GET', ownFile)).status === 404)
+		const first = (await ocs(who, 'GET', '/backups')).data || []
+		check('job without a switch of the person: one server backup, no own copy', first.length === 1 && first[0]?.source === 'server'
+			&& (await dav(who, 'GET', ownFile)).status === 404, first)
 
 		await ocs(who, 'PUT', '/backups/own-copy', { enabled: true })
 		runJob('WeeklyBackup')
 		const own = await dav(who, 'GET', ownFile)
-		check('job with only an own copy: file in the own folder with the event', own.status === 200 && own.text.includes(`UID:${probe}`), `HTTP ${own.status}`)
-		check('… nothing in /backups, nothing at zbadmin', ((await ocs(who, 'GET', '/backups')).data || []).length === 0
-			&& (await dav(A, 'PROPFIND', davPath('zbadmin', adminDir), undefined, { Depth: '0' })).status === 404)
+		check('job with an own copy: file in the own folder with the event', own.status === 200 && own.text.includes(`UID:${probe}`), `HTTP ${own.status}`)
 
 		await ocs(who, 'PUT', '/backups/consent', { consent: true, notice: NOTICE })
 		runJob('WeeklyBackup')

@@ -58,8 +58,10 @@ final class InvoiceRules {
 	public const DUNNING_MAX = 3;
 	public const PAYMENTS_MAX = 200;
 	public const PAYMENT_NOTE_MAX = 500;
-	/** 0.40.0 (PLAN-BANK §3.4): what a payment is; a reversal is negative, the others above 0. */
+	/** 0.40.0: what a payment is; a reversal is negative, the others above 0. */
 	public const PAYMENT_KINDS = ['payment', 'writeoff', 'reversal'];
+	/** Where a payment or an account balance comes from: a bank statement (camt, csv) or by hand. */
+	public const SOURCES = ['camt', 'csv', 'manual'];
 	public const REVERSAL = 'reversal';
 	/** 0.40.0: the payment reference set on issue – QRR (27 digits) or RF (ISO 11649). */
 	public const REFERENCE_PATTERN = '/^(\d{27}|RF\d{2}[A-Z0-9]{1,21})$/';
@@ -223,7 +225,7 @@ final class InvoiceRules {
 	/**
 	 * `payments`: a list of at most 200 `{ date, amount, note?, source?, key?, kind? }` - a day, a
 	 * number above 0 (a `reversal` below 0), a note of at most 500 characters; 0.40.0: `source`
-	 * camt, csv or manual, `key` the bank entry (≤ 160), `kind` payment, writeoff or reversal.
+	 * camt, csv or manual, `key` the statement line's reference (≤ 160), `kind` payment, writeoff or reversal.
 	 */
 	public static function checkPayments(mixed $list): void {
 		$bad = fn (): ApiException => ApiException::invalid(Message::of('“payments” must be null or a list of at most {max} payments, each with a day “date”, an “amount” above 0 and an optional “note”.', ['max' => self::PAYMENTS_MAX]));
@@ -242,7 +244,7 @@ final class InvoiceRules {
 				throw $bad();
 			}
 			$key = $p->key ?? null;
-			if (!in_array($p->source ?? 'manual', BankRules::SOURCES, true) || ($key !== null && (!is_string($key) || $key === '' || mb_strlen($key) > 160 || preg_match(self::CONTROL, $key)))) {
+			if (!in_array($p->source ?? 'manual', self::SOURCES, true) || ($key !== null && (!is_string($key) || $key === '' || mb_strlen($key) > 160 || preg_match(self::CONTROL, $key)))) {
 				throw $bad();
 			}
 			$note = $p->note ?? null;

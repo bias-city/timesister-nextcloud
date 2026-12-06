@@ -21,6 +21,8 @@ final class ProjectRules {
 	public const PRELIMINARY = ['draft', 'quoted', 'declined'];
 	/** Set once the project began as a quote; it keeps it in every status. */
 	public const FROM_QUOTE = 'from_quote';
+	/** 0.52.0 (`project_archive: 1`): the status before archiving, so bringing it back is the same on every client. */
+	public const BEFORE_ARCHIVE = 'status_before_archive';
 	/** Older records (the Mac app reads them as the English ones). */
 	public const LEGACY_STATUSES = ['aktiv', 'laufend', 'ruhend', 'abgeschlossen', 'archiviert'];
 	public const TEAM = 'team';
@@ -58,6 +60,13 @@ final class ProjectRules {
 		self::checkCodes($data);
 		if (property_exists($data, self::FROM_QUOTE) && !is_bool($data->{self::FROM_QUOTE}) && $data->{self::FROM_QUOTE} !== null) {
 			throw ApiException::invalid('“from_quote” must be true, false or null.');
+		}
+		$before = $data->{self::BEFORE_ARCHIVE} ?? null;
+		if ($before !== null && (!is_string($before) || trim($before) === '' || !self::isStatus($before)
+				|| in_array(mb_strtolower(trim($before)), ['archived', 'archiviert'], true))) {
+			// The message of the status check, without `archived`: no new text to translate.
+			$allowed = array_values(array_diff(self::STATUSES, ['archived']));
+			throw ApiException::invalid(Message::of('Unknown project status. Allowed: {statuses}.', ['statuses' => implode(', ', $allowed)]))->field(self::BEFORE_ARCHIVE);
 		}
 		if (property_exists($data, self::TEAM) && $data->{self::TEAM} !== null) {
 			$data->{self::TEAM} = self::team($data->{self::TEAM});

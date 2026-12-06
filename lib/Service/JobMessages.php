@@ -21,6 +21,7 @@ final class JobMessages {
 	public const REOPENED = 'job_reopened';
 	public const DONE = 'job_done';
 	public const DELETED = 'job_deleted';
+	public const RESTORED = 'job_restored';
 
 	/**
 	 * The subject line; `null` for an unknown subject.
@@ -45,6 +46,7 @@ final class JobMessages {
 			self::REOPENED => Message::of('{user} reopened the {job} “{title}”', $v),
 			self::DONE => Message::of('{user} declared the {job} “{title}” {done}', $v),
 			self::DELETED => Message::of('{user} deleted the {job} “{title}”', $v),
+			self::RESTORED => Message::of('{user} restored the {job} “{title}”', $v),
 			default => null,
 		};
 	}

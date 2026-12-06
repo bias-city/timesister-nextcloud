@@ -28,6 +28,7 @@ use OCP\Group\ISubAdmin;
 use OCP\IDBConnection;
 use OCP\IGroupManager;
 use OCP\ITempManager;
+use OCP\IURLGenerator;
 use OCP\IUser;
 use OCP\IUserManager;
 use Psr\Log\LoggerInterface;
@@ -49,6 +50,7 @@ final class TeamImportService {
 		private IAppData $appData,
 		private ITempManager $temp,
 		private IUserManager $userManager,
+		private IURLGenerator $url,
 		private IGroupManager $groupManager,
 		private ISubAdmin $subAdmin,
 		private TenantMapper $tenantMapper,
@@ -64,6 +66,9 @@ final class TeamImportService {
 		private InvoiceTemplateStore $templates,
 		private InvoiceTemplateService $templateCheck,
 		private EntryService $entries,
+		private InvoicingArchive $invoicing,
+		private DocumentArchive $documents,
+		private CalendarRestorer $calendarRestorer,
 		private ITimeFactory $time,
 		private LoggerInterface $logger,
 	) {
@@ -134,6 +139,7 @@ final class TeamImportService {
 				$counts['consents'] = $this->writeConsents($tid, $b, $mapping, $mode);
 				$counts['absences'] = $this->writeAbsences($tid, $b, $mapping, $mode, $now);
 				$counts['status'] = $this->writeStatus($tid, $b, $mapping, $mode, $now);
+				$invoicing = $this->invoicing->restore($tid, $this->invoicingFile($zip, $b), $mapping);
 				$this->db->commit();
 			} catch (\Throwable $e) {
 				if ($this->db->inTransaction()) {
@@ -144,6 +150,8 @@ final class TeamImportService {
 			$this->tenants->reset();
 			$groups = $this->joinGroup($tid, $b, $mapping);
 			$calendars = $this->storeCalendars($tid, $zip, $b, $mapping);
+			$docPaths = array_values(array_filter(array_map('strval', array_keys($b['manifest']['files'])), static fn (string $p): bool => str_starts_with($p, DocumentArchive::PREFIX)));
+			$documents = $this->documents->restore($this->tenants->tenant($tid), $docPaths, static fn (string $p): string => $zip->read($p));
 			$template = $this->storeTemplate($tid, $zip, $b, $mapping, $mode, InvoiceTemplateStore::INVOICE);
 			$quoteTemplate = $this->storeTemplate($tid, $zip, $b, $mapping, $mode, InvoiceTemplateStore::QUOTE);
 			$since = $this->applySince($t, $b, $mode);
@@ -176,7 +184,25 @@ final class TeamImportService {
 			'quote_template' => $quoteTemplate,
 			'entries_since' => $since,
 			'time_calendars' => $named,
+			'invoicing' => $invoicing,
+			'documents' => $documents,
 		];
+	}
+
+	/**
+	 * `invoicing.json` of the backup, decoded; null when it has none (older backups).
+	 *
+	 * @param array<string,mixed> $b
+	 */
+	private function invoicingFile(ZipFile $zip, array $b): mixed {
+		if (!isset($b['manifest']['files'][InvoicingArchiveRules::FILE])) {
+			return null;
+		}
+		try {
+			return json_decode($zip->read(InvoicingArchiveRules::FILE), true, 64, JSON_THROW_ON_ERROR);
+		} catch (\JsonException) {
+			throw ApiException::invalid(Message::of('“{file}” in the backup is malformed.', ['file' => InvoicingArchiveRules::FILE]));
+		}
 	}
 
 	/**
@@ -320,7 +346,8 @@ final class TeamImportService {
 		$tombstones = [];
 		if ($mode === ZipRules::MODE_REPLACE) {
 			foreach ($current as $id => $r) {
-				if (!isset($seen[$id]) && !$r->isTombstone()) {
+				// Rows of a retired kind are never in a backup; replacing leaves them untouched.
+				if (!isset($seen[$id]) && !$r->isTombstone() && !RecordValidator::isRetired($r->getKind())) {
 					$tombstones[] = $r;
 				}
 			}
@@ -380,9 +407,16 @@ final class TeamImportService {
 	 */
 	private function mapRecord(array $src, string $key, array $mapping): array {
 		$kind = (string)$src['kind'];
-		$convert = static function (mixed $data, bool $deleted) use ($kind, $key, $mapping): array {
+		$host = (string)parse_url($this->url->getAbsoluteURL('/'), PHP_URL_HOST);
+		$convert = static function (mixed $data, bool $deleted) use ($kind, $key, $mapping, $host): array {
 			if ($deleted || $data === null) {
 				return ['json' => null, 'accounts' => []];
+			}
+			if ($kind === 'person' && $data instanceof \stdClass && is_string($data->calendar ?? null)
+				&& ZipRules::calendarMoved($data->calendar, $mapping, $host)) {
+				// The address of the old account or cloud: the app notes the new one.
+				$data = clone $data;
+				unset($data->calendar, $data->calendar_name);
 			}
 			try {
 				$v = RecordValidator::validate($kind, $key, ZipRules::mapData($data, $mapping));
@@ -619,6 +653,7 @@ final class TeamImportService {
 	 * @return array{rows:int}
 	 */
 	private function writeStatus(int $tid, array $b, array $mapping, string $mode, int $now): array {
+		$host = (string)parse_url($this->url->getAbsoluteURL('/'), PHP_URL_HOST);
 		$n = 0;
 		foreach ($b['status'] as $old => $s) {
 			$uid = ZipRules::mapUid((string)$old, $mapping);
@@ -637,7 +672,9 @@ final class TeamImportService {
 			$row->setSeenAt($s['seen_at'] ?? $now);
 			$row->setAppVersion($s['app_version']);
 			$row->setLastSync($s['last_sync']);
-			$row->setCalendarUrl($s['calendar_url']);
+			// The address of the old account or cloud is not taken over; the app reports the new one.
+			$cal = $s['calendar_url'];
+			$row->setCalendarUrl(is_string($cal) && ZipRules::calendarMoved($cal, $mapping, $host) ? null : $cal);
 			$row->setJobWeeks($s['job_weeks']);
 			$row->setJobWeeksAt($s['job_weeks_at']);
 			$found === null ? $this->status->insert($row) : $this->status->update($row);
@@ -711,13 +748,29 @@ final class TeamImportService {
 					continue;
 				}
 				$r = $this->backups->storeImported($tid, $uid, $day, $ics);
-				$out[] = ['uid' => $uid, 'stored' => !$r['kept'], 'kept_existing' => $r['kept'], 'backup' => $r['backup']];
+				// Members get the events straight into their time calendar; the backup copy above stays as well.
+				$into = isset($members[$uid]) ? $this->intoAccount($uid, $ics) : null;
+				$out[] = ['uid' => $uid, 'stored' => !$r['kept'], 'kept_existing' => $r['kept'], 'backup' => $r['backup'], 'calendar' => $into];
 			} catch (\Throwable $e) {
 				$this->logger->error('TimeSister: imported calendar of {uid} not stored', ['app' => 'timesister', 'uid' => $uid, 'exception' => $e]);
 				$out[] = ['uid' => $uid, 'stored' => false, 'reason' => 'failed'];
 			}
 		}
 		return $out;
+	}
+
+	/**
+	 * The events of a backup's calendar into the account's time calendar.
+	 *
+	 * @return array{uri:string,created:bool,written:int,present:int,failed:int}|null
+	 */
+	private function intoAccount(string $uid, string $ics): ?array {
+		try {
+			return $this->calendarRestorer->restore($uid, $this->userManager->get($uid)?->getDisplayName() ?? '', $ics);
+		} catch (\Throwable $e) {
+			$this->logger->error('TimeSister: imported calendar of {uid} not written into the account', ['app' => 'timesister', 'uid' => $uid, 'exception' => $e]);
+			return null;
+		}
 	}
 
 	/**

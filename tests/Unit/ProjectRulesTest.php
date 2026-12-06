@@ -170,6 +170,23 @@ class ProjectRulesTest extends TestCase {
 		$this->assertSame(1, (new \OCA\TimeSister\Capabilities($apps))->getCapabilities()['timesister']['budget_currency']);
 	}
 
+	/** 0.52.0 (`project_archive: 1`): the status before archiving travels with the project; only the shape is checked. */
+	public function testStatusBeforeArchive(): void {
+		foreach (['active', 'paused', 'completed', ' Running ', 'ruhend', null] as $v) {
+			$this->assertSame('', self::validate(self::rec(['id' => 'p', 'codes' => ['P'], 'status' => 'archived', 'status_before_archive' => $v])), var_export($v, true));
+		}
+		$this->assertSame('', self::validate('{"id":"p","codes":["P"],"status":"archived"}'), 'missing is fine');
+		foreach (['archived', 'Archiviert', '', 'done', 7, true, []] as $v) {
+			$this->assertSame('422 Unknown project status. Allowed: draft, quoted, declined, active, running, paused, completed.',
+				self::validate(self::rec(['id' => 'p', 'codes' => ['P'], 'status' => 'archived', 'status_before_archive' => $v])), var_export($v, true));
+		}
+		$d = self::obj('{"id":"p","codes":["P"],"status":"active","status_before_archive":"paused"}');
+		ProjectRules::validate($d);
+		$this->assertSame('paused', $d->status_before_archive, 'kept as it is, also after bringing it back');
+		$apps = $this->createMock(\OCP\App\IAppManager::class);
+		$this->assertSame(1, (new \OCA\TimeSister\Capabilities($apps))->getCapabilities()['timesister']['project_archive']);
+	}
+
 	public function testRates(): void {
 		$this->assertSame('', self::validate('{"id":"p","status":"draft","budgets":[{"work_packages":[{"no":1,"rate":180},{"no":2,"rate":null},{"no":3}]}]}'));
 		// Rates per person are the person's cost_rates now: a client's empty default passes, content is refused.

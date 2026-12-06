@@ -134,7 +134,8 @@ class PrivacyNoticeTest extends TestCase {
 		// 0.17.0: no shares matrix any more – no table of who sees whose calendar.
 		$this->assertStringNotContainsString('sees the time calendar of', $md);
 		$this->assertStringContainsString('Currently: Petra Brunner', $md);
-		$this->assertStringContainsString('Consents: 2 given, 1 not given', $md);
+		$this->assertStringContainsString('Weekly backup of the time calendar of every member', $md);
+		$this->assertStringNotContainsString('Consents:', $md, 'the backup needs no consent of its own any more');
 		$this->assertStringContainsString('Currently 1.', $md); // externals: count only
 	}
 

@@ -238,7 +238,8 @@ final class JobRules {
 
 	/**
 	 * Progress reported by the assignee's client: per Job the booked hours
-	 * (already capped at the volume) and whether they are all invoiced.
+	 * up to today (not capped at the volume since 0.52.0) and whether they
+	 * are all invoiced.
 	 *
 	 * @return list<array{key:string,hours:float,invoiced:bool}>
 	 */

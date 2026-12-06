@@ -50,6 +50,14 @@ final class DocumentTreeController extends BaseController {
 		return $this->run(fn () => $this->issues->issue($this->tenants->current(), $key, $this->body(self::MAX_BODY)));
 	}
 
+	/** GET /quotes/{key}/next-number?year=2026 – the number the issue would give, nothing taken (0.52.0). */
+	#[ApiRoute(verb: 'GET', url: '/api/v1/quotes/{key}/next-number')]
+	#[NoAdminRequired]
+	#[UserRateLimit(limit: 120, period: 60)]
+	public function previewQuoteNumber(string $key): DataResponse {
+		return $this->run(fn () => $this->issues->previewNumber($this->tenants->current(), $key, $this->request->getParam('year')));
+	}
+
 	/** PUT /quotes/{key}/document – the body is the TimeSister PDF, at most 20 MB; needs an issued quote. */
 	#[ApiRoute(verb: 'PUT', url: '/api/v1/quotes/{key}/document')]
 	#[BruteForceProtection(action: self::BRUTE_FORCE_ACTION)]

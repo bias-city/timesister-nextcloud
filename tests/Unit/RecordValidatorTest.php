@@ -57,6 +57,11 @@ class RecordValidatorTest extends TestCase {
 		$this->assertSame('ok', self::code(fn () => RecordValidator::checkAddress('project', 'D200')));
 		$this->assertSame('400 invalid', self::code(fn () => RecordValidator::checkAddress('budget', 'D200')));
 		$this->assertSame('400 invalid', self::code(fn () => RecordValidator::checkAddress('project', 'a/b')));
+		// The retired kind `bank` is no kind any more: no read, write or restore by address.
+		$this->assertNotContains('bank', RecordValidator::KINDS);
+		$this->assertTrue(RecordValidator::isRetired('bank'));
+		$this->assertFalse(RecordValidator::isRetired('project'));
+		$this->assertSame('400 invalid', self::code(fn () => RecordValidator::checkAddress('bank', 'main.2026')));
 	}
 
 	public function testVersion(): void {

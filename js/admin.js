@@ -902,16 +902,31 @@
 	/** Person of the backup → account here: the same identifier when it exists, otherwise without account. */
 	function mappingTable(p) {
 		const accounts = p.accounts || []
-		const rows = (p.persons || []).map((m) => {
+		const persons = p.persons || []
+		// A move renames accounts: where the login is unknown here, the one free account with the same name is proposed.
+		const same = (a, b) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase()
+		const taken = new Set(persons.filter((m) => m.exists).map((m) => m.uid))
+		const proposed = {}
+		for (const m of persons) {
+			if (m.exists || !m.display_name || persons.filter((o) => same(o.display_name, m.display_name)).length !== 1) {
+				continue
+			}
+			const hits = accounts.filter((a) => same(a.display_name, m.display_name) && !taken.has(a.uid))
+			if (hits.length === 1) {
+				proposed[m.uid] = hits[0].uid
+			}
+		}
+		const rows = persons.map((m) => {
+			const pick = m.exists ? m.uid : proposed[m.uid]
 			const sel = h('select', { 'data-uid': m.uid, 'aria-label': tr('account_for', { name: m.uid }) },
 				h('option', { value: '', text: tr('no_account') }),
-				accounts.map((a) => h('option', { value: a.uid, selected: a.uid === m.uid && m.exists ? true : undefined, text: a.display_name && a.display_name !== a.uid ? a.display_name + ' (' + a.uid + ')' : a.uid })))
+				accounts.map((a) => h('option', { value: a.uid, selected: a.uid === pick ? true : undefined, text: a.display_name && a.display_name !== a.uid ? a.display_name + ' (' + a.uid + ')' : a.uid })))
 			if (m.exists && !accounts.some((a) => a.uid === m.uid)) {
 				sel.append(h('option', { value: m.uid, selected: true, text: m.uid }))
 			}
 			return h('tr', { class: m.left_at ? 'ts-left' : '' },
 				h('td', {}, h('span', { text: memberLabel(m) }), ' ', h('span', { class: 'ts-muted', text: roleName(m.role) + (m.left_at ? ' · ' + tr('left') : '') })),
-				h('td', {}, sel, m.exists ? null : h('div', { class: 'ts-muted', text: tr('not_here') }), m.member ? h('div', { class: 'ts-muted', text: tr('already_member') }) : null))
+				h('td', {}, sel, m.exists ? null : h('div', { class: 'ts-muted', text: tr(proposed[m.uid] ? 'proposed_by_name' : 'not_here') }), m.member ? h('div', { class: 'ts-muted', text: tr('already_member') }) : null))
 		})
 		return h('table', {},
 			h('thead', {}, h('tr', {}, h('th', { text: tr('person_col') }), h('th', { text: tr('account_col') }))),
@@ -1005,11 +1020,18 @@
 		const rec = r.records || {}
 		const stored = (r.calendars || []).filter((c) => c.stored).map((c) => c.uid)
 		const kept = (r.calendars || []).filter((c) => c.kept_existing).map((c) => c.uid)
+		const into = (r.calendars || []).filter((c) => c.calendar)
+		const inv = r.invoicing || {}
+		const docs = r.documents || {}
 		const list = h('ul', { class: 'ts-list ts-result' },
 			h('li', { text: tr('import_done', { inserted: rec.inserted || 0, updated: rec.updated || 0, tombstoned: rec.tombstoned || 0, members: (r.members && r.members.rows) || 0, calendars: stored.length }) }),
 			r.pre_backup ? h('li', { text: tr('pre_backup', { path: r.pre_backup.visible || r.pre_backup.protected }) }) : null,
 			(r.without_account || []).length ? h('li', { text: tr('without_account', { list: r.without_account.join(', ') }) }) : null,
 			kept.length ? h('li', { text: tr('calendars_kept', { list: kept.join(', ') }) }) : null,
+			into.length ? h('li', { text: tr('calendars_into_accounts', { events: into.reduce((n, c) => n + c.calendar.written, 0), accounts: into.length }) }) : null,
+			inv.restored ? h('li', { text: tr('invoicing_restored', { invoices: inv.invoices, ledger: inv.ledger, hours: inv.hours }) }) : null,
+			inv.reason === 'target_has_invoicing' || inv.reason === 'chain_broken' ? h('li', { class: 'ts-bad', text: tr('invoicing_' + inv.reason) }) : null,
+			docs.written || docs.present || docs.kept_existing || docs.failed ? h('li', { class: docs.failed || docs.kept_existing ? 'ts-bad' : null, text: tr('documents_restored', { written: docs.written, present: docs.present, kept: docs.kept_existing, failed: docs.failed, owner: docs.owner || '–' }) }) : null,
 			h('li', { class: 'ts-muted', text: tr('new_after_reload') }))
 		box.append(h('p', { class: 'ts-ok', text: tr('import_ok', { name: r.team ? r.team.name : '' }) }), list)
 	}

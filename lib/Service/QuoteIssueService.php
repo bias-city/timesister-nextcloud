@@ -91,15 +91,36 @@ final class QuoteIssueService {
 		});
 	}
 
+	/**
+	 * `GET /quotes/{key}/next-number?year=` (0.52.0, `quotes: 6`): the number
+	 * an issue now would give this quote, nothing taken – the counter stays.
+	 * A quote that already has a number gets it back. Same rights as the
+	 * issue. Two clients may see the same preview; binding is the issue.
+	 *
+	 * @return array{number:string,year:int}
+	 */
+	public function previewNumber(Membership $m, string $key, mixed $year): array {
+		[, $d] = $this->load($m, $key);
+		$this->requireLead($m, $d);
+		$given = $d->number ?? null;
+		$y = InvoiceNumbering::year($year, (int)gmdate('Y', $this->time->getTime()));
+		if (is_string($given) && $given !== '') {
+			return ['number' => $given, 'year' => $y];
+		}
+		$tid = $m->tenantId;
+		$settings = InvoiceRules::decode($this->records->findOne($tid, 'setting', 'settings')?->getData());
+		$n = InvoiceNumbering::of($settings, QuoteRules::NUMBER_FIELD);
+		$no = InvoiceNumbering::next($this->counters->last($tid, InvoiceNumbering::counter($n['per_year'], $y, QuoteRules::NUMBER_COUNTER)), $n['start']);
+		return ['number' => QuoteRules::formatNumber($settings, $d, $no, $y), 'year' => $y];
+	}
+
 	/** The next quote number from the counter and pattern; `409 quote_number_taken` when another quote carries it. */
 	private function takeNumber(int $tid, \stdClass $d, string $date, int $now): string {
 		$settings = InvoiceRules::decode($this->records->findOne($tid, 'setting', 'settings')?->getData());
 		$n = InvoiceNumbering::of($settings, QuoteRules::NUMBER_FIELD);
 		$year = (int)substr($date, 0, 4);
 		$no = $this->counters->takeWithin($tid, InvoiceNumbering::counter($n['per_year'], $year, QuoteRules::NUMBER_COUNTER), $n['start'], $now);
-		$draft = ($d->project_draft ?? null) instanceof \stdClass ? Fields::str($d->project_draft, 'code') : null;
-		$project = Fields::str($d, 'project') ?? $draft ?? '';
-		$number = InvoiceNumbering::fill(InvoiceNumbering::patternOf($settings, QuoteRules::NUMBER_FIELD), $no, $year, $project, Fields::str($d, 'customer'), QuoteRules::NUMBER_DEFAULT);
+		$number = QuoteRules::formatNumber($settings, $d, $no, $year);
 		foreach ($this->records->findLiveByKind($tid, QuoteRules::KIND) as $q) {
 			if ((InvoiceRules::decode($q->getData())?->number ?? null) === $number) {
 				throw ApiException::conflict(Message::of('The quote number {number} is already taken; check the quote number pattern.', ['number' => $number]))->code(ErrorCode::QUOTE_NUMBER_TAKEN);

@@ -59,7 +59,6 @@ final class RecordService {
 		}
 	}
 
-	/** Jobs change only through /jobs (JobService), never as records. */
 	/** A project's `team` (0.16.0) names only accounts of the team – also ones who left. */
 	private function checkTeam(Membership $m, string $kind, mixed $data): void {
 		if ($kind === 'project' && $data instanceof \stdClass && is_array($data->{ProjectRules::TEAM} ?? null)) {
@@ -67,12 +66,11 @@ final class RecordService {
 		}
 	}
 
-	/** 0.40.0: bank entries change only through POST /bank/entries (BankService). */
-	private static function noJob(string $kind, string $key = ''): void {
+	/** Jobs change only through /jobs (JobService), never as records. */
+	private static function noJob(string $kind): void {
 		if ($kind === RecordValidator::JOB) {
 			throw ApiException::badRequest(Message::of('A {job} changes only through the {job} endpoints (/jobs).', ['job' => JobWord::JOB]));
 		}
-		BankRules::requireClientWrite($kind, $key);
 	}
 
 	/** @return array<string,mixed> */
@@ -153,9 +151,6 @@ final class RecordService {
 			}
 			return $this->jobs->presentFor($m, $r, $own, $this->present($r));
 		}
-		if ($kind === BankRules::KIND) {
-			BankRules::requireAdmin($m);
-		}
 		if (!$this->rights->canRead($m, $kind, $key, $r?->accountList() ?? [], $this->ownKeys($m), $r)) {
 			throw ApiException::forbidden('This account may not read this record.');
 		}
@@ -178,7 +173,7 @@ final class RecordService {
 
 	/** @return array<string,mixed> the new record */
 	public function put(Membership $m, string $kind, string $key, \stdClass $body): array {
-		self::noJob($kind, $key);
+		self::noJob($kind);
 		RecordValidator::checkAddress($kind, $key);
 		if ($kind !== 'project') {
 			$this->rights->requireWrite($m, $kind, $key);
@@ -215,7 +210,7 @@ final class RecordService {
 
 	/** @return array<string,mixed> the tombstone */
 	public function delete(Membership $m, string $kind, string $key, mixed $version): array {
-		self::noJob($kind, $key);
+		self::noJob($kind);
 		RecordValidator::checkAddress($kind, $key);
 		if ($kind === 'person') {
 			$this->policy->requireWrite($m);
@@ -256,7 +251,7 @@ final class RecordService {
 					throw ApiException::badRequest('Each write needs “kind” and “key” as text.');
 				}
 				RecordValidator::checkAddress($kind, $key);
-				self::noJob($kind, $key);
+				self::noJob($kind);
 				if (in_array($kind, RecordRights::PER_RECORD, true) || $kind === 'person') {
 					$this->rights->requireWrite($m, $kind, $key);
 				}
@@ -394,7 +389,7 @@ final class RecordService {
 
 	/** @return array<string,mixed> the new record */
 	public function restore(Membership $m, string $kind, string $key, \stdClass $body): array {
-		self::noJob($kind, $key);
+		self::noJob($kind);
 		RecordValidator::checkAddress($kind, $key);
 		if ($kind === 'person') {
 			$this->policy->requireWrite($m);

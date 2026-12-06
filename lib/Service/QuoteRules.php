@@ -89,6 +89,18 @@ final class QuoteRules {
 	}
 
 	/**
+	 * The quote number from the running number `$no`: the team's pattern
+	 * (`settings.quote_number`, default `OF-{year}-{no}`) filled with the
+	 * year, the project key (or the draft's code) and the customer key.
+	 * One place for the issue and its preview (0.52.0).
+	 */
+	public static function formatNumber(?\stdClass $settings, \stdClass $quote, int $no, int $year): string {
+		$draft = ($quote->project_draft ?? null) instanceof \stdClass ? Fields::str($quote->project_draft, 'code') : null;
+		$project = Fields::str($quote, 'project') ?? $draft ?? '';
+		return InvoiceNumbering::fill(InvoiceNumbering::patternOf($settings, self::NUMBER_FIELD), $no, $year, $project, Fields::str($quote, 'customer'), self::NUMBER_DEFAULT);
+	}
+
+	/**
 	 * 0.33.0: on issue a quote is complete in money, per budget: by role or
 	 * by category the team has a level (`no_levels`); every package without
 	 * packages below that has an amount above 0 has its rate in the budget's

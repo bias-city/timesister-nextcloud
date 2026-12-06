@@ -201,6 +201,10 @@ class ZipReaderTest extends TestCase {
 				ZipReader::read(ZipFile::open($path));
 			}), json_encode($tweak));
 		}
+		// A record of the retired kind `bank` (backups up to 0.51.0) is left out, not refused.
+		$path = $this->backup([ZipRules::recordPath('bank', 'main.2026') => '{"kind":"bank","key":"main.2026","version":1,"deleted":false,"modified_by":"atadmin","modified_at":"2026-10-01T10:00:00Z","data":{"schema":1,"account":"main","year":2026,"entries":[]},"accounts":[],"history":[]}']);
+		$b = ZipReader::read(ZipFile::open($path));
+		$this->assertSame(['person'], array_column($b['records'], 'kind'));
 		// Optional parts may be missing.
 		$path = $this->backup([ZipRules::STATUS => null, ZipRules::ABSENCES => null]);
 		$b = ZipReader::read(ZipFile::open($path));

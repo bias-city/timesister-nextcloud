@@ -46,6 +46,14 @@ class OfficeCostRulesTest extends TestCase {
 	}
 
 	/** 0.35.0: the credit limit is null or a number from 0. */
+	public function testPayroll(): void {
+		self::assertSame('ok', self::code(fn () => OfficeCostRules::validate(self::obj('{"schema":2,"payroll":{"employee_percent":13.5,"employer_percent":15,"month13":12,"pay_day":25,"social_day":10}}'))));
+		self::assertSame('ok', self::code(fn () => OfficeCostRules::validate(self::obj('{"schema":2,"payroll":null}'))));
+		foreach (['{"employee_percent":101}', '{"month13":13}', '{"pay_day":0}', '{"social_day":"x"}', '{"bonus":1}', '[]'] as $bad) {
+			self::assertStringStartsWith('422', self::code(fn () => OfficeCostRules::validate(self::obj('{"schema":2,"payroll":' . $bad . '}'))), $bad);
+		}
+	}
+
 	public function testCreditLimit(): void {
 		$this->assertSame('ok', self::code(fn () => OfficeCostRules::validate(self::obj('{"credit_limit":50000}'))));
 		$this->assertSame('ok', self::code(fn () => OfficeCostRules::validate(self::obj('{"credit_limit":null,"reserve":0}'))));

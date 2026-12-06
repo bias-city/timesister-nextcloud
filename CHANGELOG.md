@@ -1,5 +1,30 @@
 # Changes
 
+## 0.52.0 – 2026-12-06
+
+`api: 2` unchanged, no migration.
+
+- **Status before archiving (`project_archive: 1`).** A project may carry
+  `status_before_archive` (null or a status other than `archived`), so
+  bringing it back gives the same status on every client.
+- **Job progress as booked (`jobs: 6`).** `POST /jobs/progress` no longer
+  caps the hours at the Job's `hours`; Leads see an overbooking. Done on
+  reaching the hours, the work package hold and the weekly remainder are
+  unchanged.
+- **Quote number preview (`quotes: 6`).** `GET /quotes/{key}/next-number`
+  shows the number the issue would give, without taking it; same rights
+  as the issue.
+
+- **Bank import removed.** The Mac app no longer reads bank statements.
+  Gone: `POST /bank/entries`, the record kind `bank`, the capability
+  `bank_entries` and the error code `bank_entries_only`. Records of kind
+  `bank` already stored stay in the table untouched: nobody reads them, the
+  team backup leaves them out, an import skips them in older backups and
+  does not tombstone them. Payments with `source`/`key`/`kind`, bank
+  accounts in `setting/office_costs` (schema 2), `paid_on`/`bank_key` on
+  receipts and expense reports and `POST /expense-reports/{key}/payment`
+  stay as they were.
+
 ## 0.51.0 – 2026-11-27
 
 `api: 2` unchanged, no migration. Additive for every client of 0.50.0.

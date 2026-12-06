@@ -39,12 +39,14 @@ times are ISO 8601 in UTC (`2026-11-08T18:49:48Z`), all days are `YYYY-MM-DD`, m
 | Path | What it is |
 |---|---|
 | `manifest.json` | Format `format`, `app_version`, `api`, `team` {id, name, slug, group}, `taken_at`, and `files`: for every file its `sha256` and `size`; calendar files carry the account `uid`, missing calendars are listed with `missing: true`. |
-| `team.json` | The team: name, slug, settings, `members` (uid, display name, role `admin`/`lead`/`user`, left date), `consents` (who agreed to server backups, since/revoked), `time_calendars` (which named calendar holds whose hours). |
+| `team.json` | The team: name, slug, settings, `members` (uid, display name, role `admin`/`lead`/`user`, left date), `consents` (who read the notice on server backups; since 0.52.0 every member's time calendar counts as released), `time_calendars` (which named calendar holds whose hours). |
 | `status.json` | Per account: the last status report of the Mac app (`seen_at`, `app_version`, `last_sync`, `calendar_url`, job weeks). |
 | `absences.json` | Per account: absences the apps reported (`kind`, `start`, `end`) – the source of the shared vacation calendar. |
 | `records/<kind>/<key>.json` | One master-data record each, with its full history (see below). {$i['members']} members, records by kind in the table below. |
-| `ledger.json` | The invoicing ledger: an append-only chain of entries (`seq`, `prev_hash`, `hash`) – issue, reverse, paid. Read-only evidence; an import never recreates it. |
+| `ledger.json` | The invoicing ledger: an append-only chain of entries (`seq`, `prev_hash`, `hash`) – issue, reverse, paid. Evidence for reading. |
 | `invoices.json` | The frozen (issued) invoices as they were fixed: number, customer, positions, amounts, VAT, hashes of the filed PDF/XML. {$i['invoices']} invoices, {$i['ledger']} ledger entries. |
+| `invoicing.json` | The rows behind both files as they stand in the database: issued invoices, ledger, billed hours, number counters. An import into a team without invoicing of its own writes them back unchanged, so the chain verifies and the numbers continue. |
+| `documents/…` | The folder `Buchhaltung` of the team's documents (filed invoices, receipts) from the files of the backup owner, at most 120 MB. An import puts them at the same path of the new backup owner. |
 | `templates/*.docx` + `*.json` | Word templates for invoices and quotes with their meta data. Present: {$templates}. |
 | `calendars/<uid>.ics` | The time calendar of a member: every event is one booked hour block (iCalendar, RFC 5545). {$i['calendars']} calendars. |
 | `calendars/list-<uid>.ics` | Hours of external people that came from lists (CSV), kept only in the app's book. {$i['lists']} lists. |
@@ -108,6 +110,5 @@ MD;
 		'template' => 'a project or budget template (catalogues such as SIA/HOAI, own templates)',
 		'correction' => 'a correction of a booked time block by a lead (who, when, what changed)',
 		'exchange_rate' => 'cached exchange rates (ECB) by day and currency',
-		'bank' => 'bank entries of one account and year (imported statement lines and their assignment)',
 	];
 }

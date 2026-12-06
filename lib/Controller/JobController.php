@@ -20,7 +20,7 @@ use OCP\IRequest;
 
 /**
  * Jobs (0.6.0; the market with counter-proposals per person 0.7.0): offer,
- * change and delete (Lead, Team Admin), accept,
+ * change, delete and restore (Lead, Team Admin), accept,
  * counter-propose, decline, return and declare Done (the person), answer a
  * counter-proposal, paid (Team Admin), and the booked hours from the
  * person's client; the weekly numbers of each person and the capacity
@@ -54,6 +54,15 @@ final class JobController extends BaseController {
 	#[UserRateLimit(limit: 300, period: 60)]
 	public function destroy(string $key): DataResponse {
 		return $this->run(fn () => $this->jobs->delete($this->tenants->current(), $key));
+	}
+
+	/** POST /jobs/{key}/restore – only whoever deleted it (`jobs_restore: 1`). */
+	#[ApiRoute(verb: 'POST', url: '/api/v1/jobs/{key}/restore')]
+	#[BruteForceProtection(action: self::BRUTE_FORCE_ACTION)]
+	#[NoAdminRequired]
+	#[UserRateLimit(limit: 300, period: 60)]
+	public function restore(string $key): DataResponse {
+		return $this->run(fn () => $this->jobs->restore($this->tenants->current(), $key));
 	}
 
 	/** POST /jobs/{key}/change */

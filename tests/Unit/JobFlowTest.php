@@ -237,7 +237,10 @@ class JobFlowTest extends TestCase {
 		$this->assertSame(['hours' => 32.004, 'invoiced' => false, 'at' => self::NOW], $p['progress']);
 		$this->assertSame($p, JobFlow::progress($p, 32.0, false, 'pbuser1', self::LATER), 'same within a hundredth');
 		$full = (array)JobFlow::progress($p, 55.0, false, 'pbuser1', self::LATER);
-		$this->assertSame(['done', 40.0, 'fulfilled'], [$full['state'], $full['progress']['hours'], $full['done']['reason']]);
+		// 0.52.0 (`jobs: 6`): stored as booked, above the volume; the Job holds only its volume.
+		$this->assertSame(['done', 55.0, 'fulfilled'], [$full['state'], $full['progress']['hours'], $full['done']['reason']]);
+		$this->assertSame(40.0, JobRules::hold($full));
+		$this->assertSame('409 conflict', self::code(fn () => JobFlow::reopen($full, 'pblead', self::LATER)), 'above the volume stays Done');
 		$inv = (array)JobFlow::progress($full, 40.0, true, 'pbuser1', self::LATER);
 		$this->assertTrue($inv['progress']['invoiced']);
 		$this->assertSame(40.0, JobRules::hold($inv));
@@ -251,5 +254,17 @@ class JobFlowTest extends TestCase {
 		$this->assertCount(JobFlow::LOG_MAX, $j['log']);
 		$this->assertSame('offer', $j['log'][0]['action']);
 		$this->assertSame(['from' => 244.0, 'to' => 245.0], $j['log'][JobFlow::LOG_MAX - 1]['fields']['hours']);
+	}
+	/** Restore: from the tombstone, only by whoever deleted it; a second time is an error. */
+	public function testRestore(): void {
+		$j = self::job();
+		$back = JobFlow::restore($j, true, 'pblead', 'pblead', self::LATER);
+		$this->assertSame(['offer', 'restore'], self::actions($back));
+		$this->assertSame(array_diff_key($j, ['log' => 1]), array_diff_key($back, ['log' => 1]), 'the last version as it was');
+		$this->assertSame('403 forbidden', self::code(fn () => JobFlow::restore($j, true, 'pblead', 'pbuser1', self::LATER)), 'someone else');
+		$this->assertSame('403 forbidden', self::code(fn () => JobFlow::restore($j, true, 'admin', 'pblead', self::LATER)), 'deleted by someone else');
+		$this->assertSame('422 invalid', self::code(fn () => JobFlow::restore($back, false, 'pblead', 'pblead', self::LATER)), 'restored already: no tombstone');
+		$this->assertSame('404 not_found', self::code(fn () => JobFlow::restore(null, true, 'pblead', 'pblead', self::LATER)));
+		$this->assertSame('404 not_found', self::code(fn () => JobFlow::restore([], true, 'pblead', 'pblead', self::LATER)), 'a tombstone without data');
 	}
 }

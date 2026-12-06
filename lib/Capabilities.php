@@ -137,13 +137,11 @@ use OCP\Capabilities\ICapability;
  * settings record. `receipts_by_customer: 1`: a receipt fits an invoice of
  * its project's customer; project, budget and cost position only with a
  * budget on the invoice and a cost position on the receipt.
- * `bank_entries: 3` since 0.42.0 (`POST /bank/entries` takes `year` and `remove[]`: entry keys dropped
- * from that year); 2 since 0.41.2 (entries carry `reference` and `details[]`); 1 since 0.40.0: the record kind `bank` (entries per
- * account and year as an upsert through POST /bank/entries, `rules` with
- * the team salt, `plan.<month>`), Team Admins only; bank accounts in
- * `setting/office_costs` (schema 2); payments with `source`, `key`, `kind`;
- * the invoice's `reference`; `paid_on`/`bank_key` on receipts and expense
- * reports (POST /expense-reports/{key}/payment).
+ * Since 0.40.0 without a flag of their own (`bank_entries` and the bank import
+ * are gone since 0.52.0): bank accounts in `setting/office_costs` (schema 2);
+ * payments with `source`, `key`, `kind`; the invoice's `reference`;
+ * `paid_on`/`bank_key` on receipts and expense reports
+ * (POST /expense-reports/{key}/payment).
  * `references: 1` since 0.47.0: a budget's `reference_blocks` (at most 10,
  * one default) and `reference_block` on work packages, cost positions and
  * addenda; the customer's `expects_references`; an invoice's
@@ -156,6 +154,15 @@ use OCP\Capabilities\ICapability;
  * file and serve the app's own invoices, a second upload replacing the first.
  * `budget_currency: 1` since 0.51.0: a budget keeps its own valid `currency`;
  *   the project's currency only fills budgets without one (before: it replaced every budget's).
+ * `jobs_restore: 1` since 0.52.0: POST /jobs/{key}/restore brings a deleted Job back from its
+ *   tombstone, only for whoever deleted it (the sender); a new version, the same rules.
+ * `salaries: 1` since 0.52.0: a person's `salaries` (monthly salary at 100 %, Team Admins only, like
+ *   `cost_rates`) and the team's `payroll` rule in `setting/office_costs`.
+ * `jobs: 6` since 0.52.0: POST /jobs/progress stores the hours as booked, above the volume too (before:
+ *   capped at the Job's hours); reaching the volume still makes the Job Done.
+ * `quotes: 6` since 0.52.0: GET /quotes/{key}/next-number – the number the issue would give, nothing taken.
+ * `project_archive: 1` since 0.52.0: a project's `status_before_archive` (checked: null or a status other
+ *   than `archived`), so bringing a project back gives the same status on every client.
  * `corrections: 3` since 0.41.0: a correction (record and POST
  * /entries/correct) also moves start and end – `from`/`to`, Team Admins and
  * Leads only (`correction_time_invalid`); 2 since 0.27.0 the record
@@ -167,13 +174,13 @@ final class Capabilities implements ICapability {
 	) {
 	}
 
-	/** @return array{timesister: array{api: int, corrections: int, entry_lists: int, version: string, jobs: int, billing: int, absences: int, team_backup: int, privacy_notice: int, derived_lead: int, lead_scope: int, booking_reports: int, job_fits: int, quotes: int, cost_rates: int, invoices: int, invoice_template: int, quote_template: int, credit_limit: int, entries: int, invoicing: int, invoice_documents: int, e_invoice: int, quote_documents: int, invoice_export: int, vat_lines: int, costs: int, receipts: int, document_tree: int, expense_fixing: int, invoice_handover: int, templates: int, advances: int, invoice_layout: int, customer_types: int, expense_table: int, fee_models: int, planning_rate: int, rule_receipts: int, invoices_free: int, invoice_plan_records: int, entry_invoice: int, advance_rules: int, expenses_separate: int, receipts_by_customer: int, bank_entries: int, references: int, invoicing_manual: int, budget_currency: int}} */
+	/** @return array{timesister: array{api: int, corrections: int, entry_lists: int, version: string, jobs: int, billing: int, absences: int, team_backup: int, privacy_notice: int, derived_lead: int, lead_scope: int, booking_reports: int, job_fits: int, jobs_restore: int, quotes: int, cost_rates: int, salaries: int, invoices: int, invoice_template: int, quote_template: int, credit_limit: int, entries: int, invoicing: int, invoice_documents: int, e_invoice: int, quote_documents: int, invoice_export: int, vat_lines: int, costs: int, receipts: int, document_tree: int, expense_fixing: int, invoice_handover: int, templates: int, advances: int, invoice_layout: int, customer_types: int, expense_table: int, fee_models: int, planning_rate: int, rule_receipts: int, invoices_free: int, invoice_plan_records: int, entry_invoice: int, advance_rules: int, expenses_separate: int, receipts_by_customer: int, references: int, invoicing_manual: int, budget_currency: int, project_archive: int}} */
 	public function getCapabilities(): array {
 		return [
 			'timesister' => [
 				'api' => Application::API_VERSION,
 				'version' => $this->appManager->getAppVersion(Application::APP_ID),
-				'jobs' => 5,
+				'jobs' => 6,
 				'billing' => 1,
 				'absences' => 1,
 				'team_backup' => 1,
@@ -182,8 +189,10 @@ final class Capabilities implements ICapability {
 				'lead_scope' => 1,
 				'booking_reports' => 1,
 				'job_fits' => 1,
-				'quotes' => 5,
+				'jobs_restore' => 1,
+				'quotes' => 6,
 				'cost_rates' => 1,
+				'salaries' => 1,
 				'invoices' => 1,
 				'invoice_template' => 1,
 				'quote_template' => 1,
@@ -216,10 +225,10 @@ final class Capabilities implements ICapability {
 				'advance_rules' => 1,
 				'expenses_separate' => 1,
 				'receipts_by_customer' => 1,
-				'bank_entries' => 3,
 				'references' => 1,
 				'invoicing_manual' => 1,
 				'budget_currency' => 1,
+				'project_archive' => 1,
 			],
 		];
 	}

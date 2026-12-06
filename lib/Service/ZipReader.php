@@ -32,7 +32,12 @@ final class ZipReader {
 		$records = [];
 		foreach (array_map('strval', array_keys($present)) as $p) {
 			if (str_starts_with($p, ZipRules::RECORDS) && str_ends_with($p, '.json')) {
-				$records[] = ZipRules::checkRecordFile($zip->readJson($p));
+				$r = $zip->readJson($p);
+				// Older backups may hold records of a retired kind: left out, not refused.
+				if ($r instanceof \stdClass && is_string($r->kind ?? null) && RecordValidator::isRetired($r->kind)) {
+					continue;
+				}
+				$records[] = ZipRules::checkRecordFile($r);
 			}
 		}
 		$calendars = [];
